@@ -1,6 +1,6 @@
 # LocalAgent 实现计划：LiteRT-LM 本地「邮件/短信摘要 + 自动回复」助理
 
-> 状态：M0 真机 GPU / CPU 已能输出中文（Redmi K70 Pro）；补 `ExperimentalFlags.enableBenchmark` 后待复测 tok/s
+> 状态：M0 完成（Redmi K70 Pro 真机验收：GPU / CPU 均能输出中文，Benchmark 正常）
 > 目标平台：Android，纯端侧推理（LiteRT-LM），不依赖云端 LLM
 > 相关文档：[LiteRT-LM Overview](https://developers.google.com/edge/litert-lm/overview) · [Android Kotlin 指南](https://developers.google.com/edge/litert-lm/android) · [litert-community 模型](https://huggingface.co/litert-community)
 
@@ -106,8 +106,8 @@ B 的真实代价（要接受再开工）：
 
 | 档位 | 模型 | 体积 | 适用 | 备注 |
 |---|---|---|---|---|
-| 轻量（默认） | Qwen3-0.6B | 586 MB | 4–6 GB RAM 设备 | GPU 约 21 tok/s，中文可用，先跑通链路 |
-| 均衡 | Gemma3-1B-IT | 1.0 GB | 6–8 GB RAM | 摘要质量更稳，GPU 约 24 tok/s |
+| 轻量（M0 默认） | Qwen3-0.6B | 586 MB | 4–6 GB RAM 设备 | GPU 约 21 tok/s，中文可用，先跑通链路 |
+| 均衡（M2 起默认） | Gemma3-1B-IT | 1.0 GB | 6–8 GB RAM | 摘要质量更稳，GPU 约 24 tok/s |
 | 高质量 | Qwen2.5-1.5B / Gemma4-E2B | 1.6 / 2.6 GB | 8 GB+ RAM | 首次加载慢、内存占用大，仅作选项 |
 
 安装后按 `ActivityManager.isLowRamDevice` + 可用存储推荐档位；允许用户在设置里手动切换并下载。
@@ -115,6 +115,18 @@ B 的真实代价（要接受再开工）：
 **M0 的模型获取方式**：不内置下载器。人工从 HuggingFace 下载 `.litertlm` 后，用应用内「导入」经 SAF 复制到
 `filesDir/models/`（或 adb push 到同一目录），导入时读 `ModelInfo` 元数据并计算 SHA-256。这样 M0
 不引入网络权限，也避免在 Agent 会话里搬 GB 级文件；下载/切档管理放到 M6。
+
+**M0 实测数据**（Redmi K70 Pro，骁龙 8 Gen 3，Qwen3-0.6B，thinking 关闭，`maxNumTokens=4096`）：
+
+| 后端 | 加载 | 首 token | Prefill | Decode |
+|---|---|---|---|---|
+| GPU | 3.51 s | 0.37 s | 141.4 tok/s | 17.8 tok/s |
+| CPU | 0.70 s | 1.10 s | 43.4 tok/s | 11.4 tok/s |
+
+**模型能力与换档时机**：M0 只验证可行性，Qwen3-0.6B 的回答质量不足以支撑 M2 的摘要/回复验收。
+M1（短信采集 + Room + 权限向导）与模型无关，可以继续用 0.6B 做冒烟；**M2 质量验收前**把默认档位切到
+Gemma3-1B-IT（1.0 GB）或 Gemma4-E2B（2.6 GB）。当前 APK 已支持导入多个模型并在探针页切换，
+换模型不需要改代码；需要写代码的是 M6 的下载/切档/删除管理。
 
 ---
 
@@ -342,7 +354,7 @@ send_log(thread_id TEXT, draft_hash TEXT, sent_at INTEGER)   -- 防重复回复/
 
 | 阶段 | 内容 | 验收标准 | 估时 |
 |---|---|---|---|
-| **M0 探针** | 升 Kotlin 2.4.21、加依赖/manifest、模型导入与 SHA-256 校验、`Engine` 加载、一条流式输出 | 真机（一台 GPU、一台 CPU-only）能输出中文且 `BenchmarkInfo` 有 tokens/s | 0.5–1 d |
+| **M0 探针（已完成）** | 升 Kotlin 2.4.21、加依赖/manifest、模型导入与 SHA-256 校验、`Engine` 加载、一条流式输出 | 真机（一台 GPU、一台 CPU-only）能输出中文且 `BenchmarkInfo` 有 tokens/s | 0.5–1 d |
 | **M1 采集** | 受限权限向导（受限设置/运行时权限/ROM 二级开关）+ 首次导入 + `SMS_RECEIVED` + `ContentObserver` + Room + 列表页 | 真机拿到历史短信与实时新短信；拒绝/未授权时向导能指到具体一步 | 3–4 d |
 | **M2 摘要** | 结构化摘要、批量、缓存、Inbox 卡片（分类/紧急度/待回复） | 20 条真实样本 summary 可读率 ≥ 90%，JSON 解析失败率 < 5% | 2 d |
 | **M3 短信回复** | 三种语气草稿、编辑、`SmsManager` 发送 + 回执状态、确认流程 | 能对短信完成一次「生成→改→发」闭环，失败有明确原因 | 2–3 d |
@@ -380,6 +392,8 @@ MVP = M0–M4（约 11–14 个工作日）；完整 Agent ≈ 19 个工作日�
 - **短信 = 全量 `READ_SMS` + `SEND_SMS`**，因为需要读历史、给指定联系人发消息；接受每台设备的受限权限引导与自建短信库。
 - **收件人解析 = 本地缓存 + 近期通信人**，不申请 `READ_CONTACTS`；首次给陌生人发信走手输并记住。
 - **推理全部端侧**，Gmail 只是数据与投递通道。
+- **模型档位**：M0 用 Qwen3-0.6B 验证链路；M2 摘要质量验收前换 Gemma3-1B-IT 或 Gemma4-E2B，
+  0.6B 保留为冒烟测试档。换模型是数据/配置层面的动作，不需要改推理代码。
 
 待定：
 
