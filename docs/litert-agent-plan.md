@@ -1,0 +1,397 @@
+# LocalAgent 实现计划：LiteRT-LM 本地「邮件/短信摘要 + 自动回复」助理
+
+> 状态：计划稿（M0 尚未开始）
+> 目标平台：Android，纯端侧推理（LiteRT-LM），不依赖云端 LLM
+> 相关文档：[LiteRT-LM Overview](https://developers.google.com/edge/litert-lm/overview) · [Android Kotlin 指南](https://developers.google.com/edge/litert-lm/android) · [litert-community 模型](https://huggingface.co/litert-community)
+
+---
+
+## 1. 目标与边界
+
+### 1.1 MVP 必须做到
+
+1. 手机上拿到「待处理的消息」：短信通知、Gmail 邮件，以及用户手动分享进来的文本。
+2. 本地模型对单条/批量消息产出**结构化摘要**：一句话摘要、要点、是否需要回复、截止时间、分类（工作/个人/营销/验证码/垃圾）。
+3. 基于摘要生成**可直接发送的回复草稿**，提供 3 种语气（简短 / 正式 / 友好），用户确认后发出。
+4. **主动起草新邮件**：用户说「给张伟写封邮件，说会议改到周四」，本地模型解析出收件人/主题/意图并生成正文 → 收件人解析 → 确认卡片 → 通过 Gmail API 发出（或存为草稿）。
+5. 全程推理在设备上完成；无网络也能摘要和写草稿（邮件同步/发送除外）。
+
+### 1.2 明确不做（MVP）
+
+- 不做默认短信应用（接管短信收发，工作量和审核成本都高）。
+- 不做全自动无人值守发送（合规与幻觉风险，M4 之后再评估）。
+- 只支持**一个** Gmail 账号；不做附件上传、富文本/HTML 编辑、多收件人群发。
+- 不做云端兜底推理。
+
+---
+
+## 2. 关键平台约束（决定架构，必须先认）
+
+| 能力 | 约束 | 对策 |
+|---|---|---|
+| 读短信 | `READ_SMS` / `RECEIVE_SMS` 属受限权限，Play 政策只给默认短信应用或极少数例外（不上架则不适用） | **已选全量读取**：`READ_SMS` + 首次导入 + `SMS_RECEIVED` 实时入库；代价是每台设备要走一次「允许受限设置 → 授权」向导（见 §5.5） |
+| 发短信 | `SEND_SMS` 同样受限；直接调用 `SmsManager` 需默认短信应用 | 已授权的 `SmsManager.sendTextMessage` / `sendMultipartTextMessage`；回执用 `PendingIntent` 落本地状态 |
+| 读/写邮件 | Gmail API 的 `gmail.readonly` / `gmail.compose` 是受限 scope，公开发布需 CASA 安全评估；「测试」发布状态的 refresh token **7 天过期** | 自用走 OAuth「测试」模式（接受每周重登），或换成 Workspace「内部」应用（免验证、不过期）；发信走 `gmail.compose`（可建草稿也可直接发送），不额外要 `gmail.send` |
+| 自动回复 | 未确认即发送 = 产品与合规双重风险 | MVP 一律「草稿 + 一次确认」；`RemoteInput` 回复作为确认后的执行通道 |
+| 后台运行 | OEM（MIUI/EMUI/ColorOS）会杀后台；Doze 限制 | 前台服务承载耗时任务 + 引导用户加白名单；批量摘要放 `WorkManager`（充电 + 息屏 + 已加载模型） |
+
+> 结论：**「通知助理」是唯一一条既合规又低门槛的短信路径**。产品定位写成「帮你整理和回复通知里的消息」，而不是「短信管理器」。
+
+### 2.1 个人项目（不上架 Google Play）能放宽到什么程度
+
+重要区分：**Play 政策** 和 **Android 平台限制** 是两件事。不上架只免掉前者。
+
+| 约束 | 不上架是否还需要处理 | 说明 |
+|---|---|---|
+| Play 的短信/通话记录权限政策、CASA 评估 | ❌ 不需要 | 没有审核，没有政策合规义务 |
+| Android 的「受限权限」（`READ_SMS`/`SEND_SMS`/`READ_CALL_LOG`） | ✅ 仍然需要 | 系统层面自 Android 10 起只发给默认短信应用；sideload 应用要在 Android 13+ 手动开「允许受限设置」后才能授权；MIUI/ColorOS 还有二级开关 |
+| 通知使用权（`BIND_NOTIFICATION_LISTENER_SERVICE`） | ✅ 需要用户手动开 | 但只是一次开关，不涉及受限权限那套流程 |
+| Gmail API 的受限 scope / CASA | 视用途 | 自用 OAuth「测试」模式（≤100 测试用户）无需验证；只有数据出境到第三方服务器才触发评估，本地推理不触发 |
+
+因此个人项目的选择其实是：
+
+- **A. 通知级（推荐）**：一次「通知使用权」授权，能看通知里出现的短信/邮件，能通过通知的 `RemoteInput` 回复。**不需要任何受限权限**，也不用改默认短信应用。
+- **B. 全量短信**：`READ_SMS` + `RECEIVE_SMS`，能读历史、可靠收发。代价是每台设备要做「允许受限设置 → 授权」的手动引导，且需要自己实现短信会话库（否则读到的原始表结构很难用）。
+- **C. 无障碍读屏**：拿不到通知正文时的兜底，能读任意界面文本，但权限观感最差，不建议作为主路径。
+
+**已定 B：全量短信**。理由：需求包含「给指定联系人写/回消息」且希望能看历史，通知级只能看到通知里出现过的片段。
+
+B 的真实代价（要接受再开工）：
+
+- 每台设备（含重装后）都要走一次受限设置向导，向导写不好就会卡死在这一步；
+- 要自己维护短信会话库（`content://sms` + `SMS_RECEIVED` + `ContentObserver`），而不是复用系统短信 App；
+- 双卡选择、MMS 不支持、RCS 降级这些边界要逐个处理；
+- 短信正文进本地库后，`allowBackup` 必须关掉。
+
+**兜底方案**：如果某台设备/某个 ROM 上受限设置始终拿不到，App 内保留「退化为通知监听」的降级开关，功能降级但不至于完全不可用。这条降级路径同时是后来接微信/飞书等 IM 的入口。
+
+**注意 A 只限制「短信的读取方式」，不限制「主动给别人写邮件」**。这两件事走的是两条独立通路：
+
+| 需求 | 通路 | 是否受 A 影响 |
+|---|---|---|
+| 摘要/回复已有的短信 | 通知监听 + `RemoteInput` | 是（只能看到通知出现过的短信） |
+| 给某个联系人发新短信 | `ACTION_SENDTO` 预填内容，用户点发送 | 否（但需要 B 才能静默直接发） |
+| 摘要/回复已有邮件 | Gmail API `gmail.readonly` + `gmail.compose` | 否 |
+| **主动给指定人写封新邮件** | Gmail API `gmail.compose`（建草稿/直接发）+ 本地联系人解析 | 否 |
+
+### 2.2 可借鉴的实现：ccch1mneyyy/dsh-go
+
+一个不上架、通过 GitHub 分发的高权限个人 Agent App（Flutter + Kotlin 插件 + 内置 Linux 环境）。它的取舍和我们高度相似，值得对照的四处：
+
+| 借鉴点 | 位置 | 对我们的用法 |
+|---|---|---|
+| 通知监听默认关闭，用户显式开启才启用 | `app/android/.../companion/NoticeListener`（`enabled="false"` + `BIND_NOTIFICATION_LISTENER_SERVICE`） | 采集层的默认姿态：不偷偷监听 |
+| 用 heads-up 通知做「允许一次 / 拒绝」确认（带 nonce 的广播） | `phone/NotificationGate.kt` | 「发送前确认」不必强制回到 App 内，通知上点一下即可 |
+| 常驻能力用 `foregroundServiceType="specialUse"` + `PROPERTY_SPECIAL_USE_FGS_SUBTYPE` 声明 | `CompanionAlwaysOnService` | 批量摘要 / 常驻引擎的前台服务写法（API 34+ 必需） |
+| 权限与能力的「探测 + 引导队列」 | `ShizukuStatus`、`MediaPermissionQueue` | 我们做「通知使用权 + 电池优化白名单 + 模型就绪」三态引导 |
+
+不可借鉴的：它**不在端侧跑 LLM**（本机只有 VAD/ASR 的 ONNX 模型，推理由远端提供），所以 LiteRT-LM 这块仍按本文档走；另外它是 AGPL-3.0，读思路可以，直接拷代码会传染许可证。
+
+---
+
+## 3. 技术选型
+
+| 项 | 选择 | 理由 |
+|---|---|---|
+| 推理 | `com.google.ai.edge.litertlm:litertlm-android:0.20.1` | 当前最新（2026-12-03），Kotlin 协程 API，支持 GPU/NPU、结构化输出、tool calling |
+| Kotlin | **2.4.21**（必须 ≥ 2.3） | AAR 的 Kotlin metadata 是 2.4.0；实测 2.2.10 直接编译失败 |
+| 构建 | 现有 AGP 9.5.3 + Gradle 9.6 + Compose BOM 2026.02.01 | 已验证可用 |
+| minSdk | 24（保持） | AAR 要求 24；`RemoteInput` 直接回复也是 24+ |
+| 生命周期/Compose | lifecycle 2.6.1 → **2.10.x** | 需要 `collectAsStateWithLifecycle`、`viewModel()` |
+| 持久化 | Room + KSP（KSP 版本与 Kotlin 2.4.21 对齐） | 消息/摘要/草稿的结构化查询与去重 |
+| DI | 手写容器或 Koin，**不用 Hilt** | `litertlm-android` 的 Kotlin 2.4 metadata 与旧版 Hilt 注解处理器不兼容，MVP 没必要引入 |
+| 后台 | WorkManager + 前台服务 | 批量摘要、模型下载 |
+
+### 3.1 模型档位
+
+| 档位 | 模型 | 体积 | 适用 | 备注 |
+|---|---|---|---|---|
+| 轻量（默认） | Qwen3-0.6B | 586 MB | 4–6 GB RAM 设备 | GPU 约 21 tok/s，中文可用，先跑通链路 |
+| 均衡 | Gemma3-1B-IT | 1.0 GB | 6–8 GB RAM | 摘要质量更稳，GPU 约 24 tok/s |
+| 高质量 | Qwen2.5-1.5B / Gemma4-E2B | 1.6 / 2.6 GB | 8 GB+ RAM | 首次加载慢、内存占用大，仅作选项 |
+
+安装后按 `ActivityManager.isLowRamDevice` + 可用存储推荐档位；允许用户在设置里手动切换并下载。
+
+---
+
+## 4. 架构
+
+```
+┌──────────────────────────── Android App (:app) ────────────────────────────┐
+│  Compose UI: InboxScreen / ThreadScreen / ReplySheet / SettingsScreen      │
+│        │ StateFlow                                    ▲ 用户操作           │
+│  ViewModel (ChatViewModel / InboxViewModel)                                 │
+└────────┼──────────────────────────────────────────────┼───────────────────┘
+         ▼                                              │
+┌────────────────── :domain ──────────────────┐         │
+│ SummarizeUseCase  DraftReplyUseCase         │◄────────┘
+│ BatchSummarizeUseCase  AgentRunner(工具循环) │
+│ PromptBuilder / ResponseParser(JSON 校验)    │
+└────────┬───────────────────────┬────────────┘
+         ▼                       ▼
+┌── :core:llm ──────────┐  ┌── :data ──────────────┐
+│ LocalLlm（单线程独占）│  │ Room: messages /      │
+│ Engine/Conversation   │  │ summaries / drafts /  │
+│ 状态机 + GPU→CPU 降级 │  │ send_log              │
+│ 流式 Flow<Message>    │  │ MessageSource(接口)   │
+└────────┬──────────────┘  └──────────┬────────────┘
+         ▼                            ▼
+   .litertlm 模型文件        NotificationListenerService
+   (filesDir，运行时下载)     ShareReceiver / (可选)IMAP 同步
+```
+
+### 4.1 为什么所有推理集中在一个单线程执行器
+
+`Engine.initialize()` 会阻塞数秒；`Conversation` 的流式回调、`cancelProcess()`、`close()` 都要求串行。设计成 `LocalLlm` 单例 + 单线程 `Executor` 转 `CoroutineDispatcher`，所有外部只通过 `suspend`/`Flow` 交互，避免并发关闭导致的 `IllegalStateException`。
+
+### 4.2 模型生命周期状态机
+
+```
+NotInstalled → Downloading → Verifying(sha256+大小) → Loading → Ready(backend)
+                                   │                     │
+                                   └── Error(可重试) ◄────┘(GPU 失败 → 自动降级 CPU 重试一次)
+Ready —(空闲 5 分钟 / 内存压力 / onTrimMemory)→ Unloading → NotInstalled? (文件保留)
+```
+
+对外暴露：
+
+```kotlin
+interface LocalLlm {
+    val state: StateFlow<LlmState>            // NotInstalled/Downloading/Verifying/Loading/Ready/Error
+    val info: StateFlow<ModelInfo?>           // ModelInfo: 上下文长度、支持的模态/后端
+    suspend fun ensureReady(prefer: Backend)  // 幂等；GPU 失败自动回退 CPU
+    fun summarize(thread: MessageThread): Flow<SummaryUpdate>
+    fun draftReply(thread: MessageThread, tone: Tone, intent: ReplyIntent?): Flow<String>
+    suspend fun cancel()
+    suspend fun release()
+}
+```
+
+---
+
+## 5. 核心设计
+
+### 5.1 摘要：结构化输出，不要自由文本
+
+约束解码直接产出可解析 JSON（`ConversationConfig(enableResponseFormat = true)` + `ResponseFormat`），失败时降级为「自由文本 + 正则兜底」并标记 `parse_error`，绝不把脏文本塞进 UI。
+
+目标 schema：
+
+```json
+{
+  "summary": "物业通知：本周六上午 9-12 点停水检修，请提前储水",
+  "key_points": ["12/07 周六 09:00-12:00 停水", "需提前储水"],
+  "action_required": true,
+  "deadline": "2026-12-07T09:00:00+01:00",
+  "category": "personal",
+  "urgency": "medium",
+  "suggested_reply": "收到，谢谢通知，我会提前储水。"
+}
+```
+
+要点：
+- **批量摊薄成本**：一次请求打包 5–10 条短消息（总 token 控制在 ~1200 内），返回 JSON 数组，单条开销下降一个量级。
+- **长邮件线程**：先分块摘要（map），再合成（reduce）；`maxNumTokens` 用 4096–8192，随内存档位调整。
+- **缓存命中**：`messages.rawHash` 去重，同一条消息不重复推理。
+- **温度 0.2–0.3**，`topK=40, topP=0.95`；分类/VIP 判定可先跑规则（验证码正则、营销关键词），模型只处理灰区。
+
+### 5.2 回复生成：约束「不编造」
+
+System prompt 三条硬约束：
+
+1. 用第一人称、口语化，长度 ≤ 80 字（可配置）；
+2. **不得编造**日期、金额、承诺、人名；不确定的信息用 `[待确认]` 占位；
+3. 只复述线程里出现过的事实；验证码/银行/营销类**不生成回复**，直接标「无需回复」。
+
+三种语气各一套 few-shot（工作正式 / 生活友好 / 极简一行），另外支持用户给「意图提示」（例如「说我去不了」）。
+
+### 5.3 Agent 工具层（M4）
+
+用 LiteRT-LM 的 `@Tool` + `ToolSet` 反射注册（`automaticToolCalling = true`），工具全部在本地执行：
+
+| 工具 | 作用 | 副作用 |
+|---|---|---|
+| `list_unread(limit)` | 拉未读摘要列表（短信 + 邮件） | 只读 |
+| `get_thread(id)` | 取线程原文 | 只读 |
+| `draft_reply(thread_id, tone, intent)` | 生成草稿 | 只写本地 DB |
+| `send_reply(thread_id, text)` | 发送（短信走 `SmsManager`，邮件走 Gmail） | **必须带确认令牌**，二次确认后才放行 |
+| `resolve_recipient(name)` | 把「张伟」解析成邮箱/号码 | 只读（近期通信人 + 本地缓存） |
+| `compose_email(to, subject, body, thread_id?)` | 建草稿（可指定线程内回复） | 写 Gmail 草稿 |
+| `send_email(draft_id)` | 发送草稿 | 外部副作用，必须确认 |
+| `mark_handled(thread_id)` | 标记已处理 | 本地 |
+
+循环上限 4 轮工具调用，超限回退为「直接回答」。自动发送默认关闭，作为设置项且默认需要每次确认。
+
+### 5.4 数据模型（Room）
+
+```sql
+messages(id TEXT PK, source TEXT, thread_id TEXT, sender TEXT, body TEXT,
+         received_at INTEGER, raw_hash TEXT UNIQUE, handled INTEGER)
+summaries(message_id TEXT PK, summary TEXT, key_points TEXT, action_required INTEGER,
+          deadline INTEGER, category TEXT, urgency TEXT, model TEXT, created_at INTEGER)
+drafts(id TEXT PK, thread_id TEXT, tone TEXT, text TEXT, state TEXT, created_at INTEGER)
+send_log(thread_id TEXT, draft_hash TEXT, sent_at INTEGER)   -- 防重复回复/死循环
+```
+
+### 5.5 短信采集：全量 `READ_SMS`（已定）
+
+**Manifest**
+
+```xml
+<uses-permission android:name="android.permission.READ_SMS"/>
+<uses-permission android:name="android.permission.RECEIVE_SMS"/>
+<uses-permission android:name="android.permission.SEND_SMS"/>
+<!-- 需要读订阅列表做双卡切换时再补 READ_PHONE_STATE，MVP 用系统默认订阅 -->
+```
+
+**权限引导（每台设备一次性，必须做成可诊断的向导，而不是一句「权限未授予」）**
+
+1. Android 13+：先引导到「应用信息 → 右上角菜单 → 允许受限设置」，再弹运行时权限；顺序反了就永远拿不到（系统不会给「拒绝且不再询问」之外的解释）。
+2. 之后 `requestPermissions(READ_SMS, RECEIVE_SMS, SEND_SMS)`。
+3. 国产 ROM 二级开关：MIUI「权限管理 → 短信」、ColorOS「权限 → 短信」、部分机型在「特殊权限」里另有开关。
+4. 每一步都用 `checkSelfPermission` 实测，失败时告诉用户「卡在哪一步、点哪里」，并提供一键跳转 `ACTION_APPLICATION_DETAILS_SETTINGS`。
+5. 重装、换机、部分 ROM 的系统更新后需要重做；App 内要能随时重新进入这个向导。
+
+**读取**
+
+- 首次全量导入：`contentResolver.query(Telephony.Sms.CONTENT_URI)` 按 `date` 倒序，**限制最近 90 天 / 2000 条**，避免一次拉爆内存；导入放前台服务，可取消。
+- 实时：`SMS_RECEIVED` 广播 + `Telephony.Sms.Intents.getMessagesFromIntent()`；多段短信用 `getDisplayMessageBody()` 合并，不要只取 `getMessageBody()`。
+- 变更同步：`ContentObserver` 监听 `content://sms`，覆盖系统短信 App 里的已读/删除。
+- 去重：`raw_hash = sha256(address + body + date)`，`_id` 作为外部键。
+- 会话聚合：直接用 provider 的 `thread_id`，不要按号码自己拼。
+- RCS/富文本在 provider 里可能只剩占位文本 → 标记 `unsupported`，只展示不推理。
+
+**发送**
+
+- `SmsManager` + `divideMessage`/`sendMultipartTextMessage` 处理超长（>70 汉字的 UCS-2 分片）。
+- 回执用 `PendingIntent` 落本地状态 `sending → sent / failed`，把 `RESULT_ERROR_NO_SERVICE` 等映射成人话。
+- 双卡：MVP 用系统默认订阅并在 UI 标注；M6 再做卡选择（需 `READ_PHONE_STATE`）。
+- 不做 MMS，检测到 MMS 线程只读不回复。
+
+**隐私**
+
+- 短信正文只进本地 Room，**不进日志、不进任何上报**。
+- manifest 的 `allowBackup` 改为 `false`（现在项目里是 `true`），否则短信库会进云备份。
+- 设置页提供「一键清空本地消息库」。
+
+> 通知监听在 B 方案下**不再是必需**：短信走 provider 更全更准。保留给后续接第三方 IM（微信/飞书）时用，属 P2。
+
+### 5.6 Gmail 接入（读 + 写，含主动发信）
+
+**Scope 只要两个**：`gmail.readonly` + `gmail.compose`。后者既能建草稿也能发送草稿，不必额外申请 `gmail.send`，减少一个受限 scope 的暴露面。
+
+**认证**：AppAuth-Android 或 Google Identity 的 `AuthorizationClient`；OAuth 客户端类型选 Android（包名 + SHA-1），自定义 scheme 回跳。token 存 Keystore 加密的 `EncryptedSharedPreferences`，并记录 scope 与过期时间。
+
+**读取**：
+- 列表：`users.messages.list(q = "is:unread newer_than:3d", maxResults = 20)`
+- 正文：`users.messages.get(format = "full")` → 解析 MIME multipart → HTML 用轻量转换器/NanoHTTPD 级别的解析降级为纯文本，保留链接文字
+- 增量：记住 `historyId`，下次用 `users.history.list` 只拉变化，避免全量翻页
+- 配额：`messages.get` 约 5 units/次，项目默认 1M units/天，个人使用远够
+
+**写**：
+- 在已有线程里回复：`messages.send` 带 `threadId`，并设置 `In-Reply-To` / `References` 头，否则客户端会把回复拆成新会话
+- 新邮件：`drafts.create`（先落草稿，UI 可再编辑）→ 用户确认 → `drafts.send`；确认卡片必须显示**完整邮箱地址**，不是只显示昵称
+- 正文用 `text/plain; charset=utf-8`，不生成 HTML（小模型产出 HTML 风险高）
+
+**已知坑（个人项目必读）**：
+- OAuth 发布状态为「测试」时，**refresh token 7 天过期**，用户每周要重登一次。三个选项：接受它（M0–M3 阶段够用）／换成 Workspace「内部」应用（免验证、不过期）／改用 IMAP + 应用专用密码。
+- `gmail.readonly`、`gmail.compose` 都是受限 scope，公开分发需 CASA；自用测试模式不触发，因为数据不出设备（只到 Google API）。
+
+### 5.7 收件人解析：把「张伟」变成邮箱
+
+这是「给具体某个人写邮件」最容易翻车的地方，**模型不参与映射**，只负责输出原始查询串：
+
+```json
+{"recipient_query": "张伟", "subject": "会议改期", "intent": "把周四的评审改到周五上午", "tone": "formal"}
+```
+
+解析顺序（命中即停，全部本地，**不申请 `READ_CONTACTS`**）：
+
+1. **本地收件人缓存**：之前手输过、或发过信的地址（`recipients(name, address, last_used_at, source)` 表），带拼音/首字母索引；
+2. **近期通信人**：Gmail 近 90 天往来地址 + 短信收发号码，从本地已同步数据里扫，不额外调 API。
+
+因为不读通讯录，**第一次给某个从未往来过的人发邮件必然解析不出来**——这是这个选择的固有代价，用两步兜住：
+
+- 零候选时确认卡片直接给「输入邮箱」入口，输完存进 `recipients` 表（`source = manual`），下次就命中了；
+- 输入时给「最近用过」的补全列表，避免每次重打。
+
+多候选 → 列出来让用户点；**绝不猜**：发错人的代价远高于多问一句。发送卡片上必须显示完整地址，而不是只显示名字。
+
+---
+
+## 6. 性能与内存预算
+
+| 指标 | 目标 | 手段 |
+|---|---|---|
+| 冷启动加载（1B，cacheDir 命中） | ≤ 6 s | 启动即后台 warmup，`cacheDir` |
+| 首 token（已加载，GPU） | ≤ 1 s | 预置 system prompt（`prefillPrefaceOnInit`） |
+| 单条短信摘要 | ≤ 2.5 s GPU / ≤ 6 s CPU | 批量 + 结构化输出 |
+| 生成回复 / 邮件正文 | ≤ 4 s（≤80 字）/ ≤ 8 s（≤300 字） | `maxOutputToken = 256` / `512` |
+| 常驻内存 | 0.6B ≈ 0.8 GB / 1B ≈ 1.3 GB | 空闲卸载；`onTrimMemory` 释放 |
+| 批量 20 条未读 | ≤ 25 s，前台任务可取消 | WorkManager + 充电/息屏约束 |
+
+温度/电量：连续推理 > 60 s 时降速提示；`ThermalStatus` 过热时暂停批量任务。
+
+---
+
+## 7. 里程碑
+
+| 阶段 | 内容 | 验收标准 | 估时 |
+|---|---|---|---|
+| **M0 探针** | 升 Kotlin 2.4.21、加依赖/manifest、模型下载与校验、`Engine` 加载、一条流式输出 | 真机（一台 GPU、一台 CPU-only）能输出中文且 `BenchmarkInfo` 有 tokens/s | 0.5–1 d |
+| **M1 采集** | 受限权限向导（受限设置/运行时权限/ROM 二级开关）+ 首次导入 + `SMS_RECEIVED` + `ContentObserver` + Room + 列表页 | 真机拿到历史短信与实时新短信；拒绝/未授权时向导能指到具体一步 | 3–4 d |
+| **M2 摘要** | 结构化摘要、批量、缓存、Inbox 卡片（分类/紧急度/待回复） | 20 条真实样本 summary 可读率 ≥ 90%，JSON 解析失败率 < 5% | 2 d |
+| **M3 短信回复** | 三种语气草稿、编辑、`SmsManager` 发送 + 回执状态、确认流程 | 能对短信完成一次「生成→改→发」闭环，失败有明确原因 | 2–3 d |
+| **M4 Gmail** | OAuth 登录与令牌管理、未读同步与 MIME 解析、回复、**新邮件起草 + 收件人解析 + 发送** | 说「给张伟写封邮件说周四会议改周五」能走完 候选确认→草稿→发送；token 过期能自动引导重登 | 3–4 d |
+| **M5 Agent** | 工具循环、批量处理未读、规则预筛（验证码/垃圾）、设置页（模型/后端/自动发送开关） | 「帮我处理今天的未读」一句话跑通 | 3 d |
+| **M6 打磨** | 模型管理（多档下载/切换/删除）、GPU 兼容名单与降级、性能与电量、隐私说明、上架合规 | 4 款不同 SoC 真机不崩；APK + 模型流程可交付 | 3 d |
+
+MVP = M0–M4（约 11–14 个工作日）；完整 Agent ≈ 19 个工作日。
+
+---
+
+## 8. 风险与对策
+
+| 风险 | 影响 | 对策 |
+|---|---|---|
+| 受限权限拿不到（ROM 差异 / 重装 / 系统更新） | 采集层整体失效 | 可诊断向导 + 一键跳转 + 逐机验证；保留「退化为通知监听」开关；真机矩阵至少覆盖 MIUI/ColorOS/原生 |
+| 短信正文进备份/日志 | 隐私事故 | `allowBackup=false`；日志白名单；异常上报脱敏；一键清空 |
+| OEM 杀后台导致采集不到 | 功能不可用 | 引导加白名单 + 前台服务；首页显示「监听状态」 |
+| 小模型幻觉（编造截止时间/承诺） | 用户信任崩塌 | 结构化 schema + 事实约束 + 强制人工确认；`deadline` 必须能在原文中找到时间字符串，否则置空 |
+| GPU 兼容性（部分 Mali/Adreno 无 OpenCL） | 首次回复报错 | 捕获后自动降级 CPU 并在设置里记住该设备 |
+| 模型文件损坏/空间不足 | 启动失败 | 下载后 sha256 校验；下载前检查剩余空间 ≥ 2× 模型体积 |
+| 长上下文超限 | 摘要截断 | map-reduce + 线程裁剪（保留最近 20 条 + 摘要） |
+| Gmail 受限 scope 的「测试」模式 7 天令牌过期 | 用户每周重登 | 引导 UI 明示；或迁 Workspace 内部应用；或 IMAP 兜底 |
+| 收件人解析错误 → 发错人 | 无法挽回 | 不读通讯录，只用本地缓存 + 近期通信人；多候选必须确认；卡片显示完整地址；发送前 3 s 倒计时可取消 |
+| MIME/HTML 邮件解析失败 | 摘要为空 | 保留 `snippet` 兜底；解析失败标记 `needs_review` 不生成回复 |
+| 小模型写长邮件质量不足 | 用户体验差 | 限制在 300 字以内 + 要点式结构；提供「扩写」二次生成 |
+
+---
+
+## 9. 决策记录
+
+已定：
+
+- **邮件 = Gmail API**（`gmail.readonly` + `gmail.compose`），因为需求包含「给指定的人写封新邮件」，通知级方案无法满足。
+- **短信 = 全量 `READ_SMS` + `SEND_SMS`**，因为需要读历史、给指定联系人发消息；接受每台设备的受限权限引导与自建短信库。
+- **收件人解析 = 本地缓存 + 近期通信人**，不申请 `READ_CONTACTS`；首次给陌生人发信走手输并记住。
+- **推理全部端侧**，Gmail 只是数据与投递通道。
+
+待定：
+
+1. **Gmail OAuth 发布状态**：A) 测试模式（7 天令牌过期，够开发期用） / B) 迁 Workspace「内部」应用（不过期，需 Workspace 账号） / C) 暂时接受手动重登
+2. **回复/发信强度**：A) 一律草稿 + 确认（推荐） / B) 白名单联系人免确认 / C) 全自动（M6 之后再评估）
+
+---
+
+## 10. 附：0.20.1 实测要点（已在本机验证）
+
+- 依赖：`com.google.ai.edge.litertlm:litertlm-android:0.20.1`，AAR 自带 `arm64-v8a` / `x86_64` 的 `liblitertlm_jni.so`（约 22 MB）。
+- **Kotlin 2.2.10 无法编译**：`metadata version is 2.4.0, but the compiler version 2.2.0 can read versions up to 2.3.0`；升到 2.4.21 后 `:app:compileDebugKotlin` 通过。
+- 已编译验证的 API 形态：
+  - `Engine(EngineConfig(modelPath, backend, cacheDir, maxNumTokens))` + `initialize()`
+  - `engine.createConversation(ConversationConfig(systemInstruction, tools, automaticToolCalling, maxOutputToken, samplerConfig))`
+  - `conversation.sendMessageAsync(text): Flow<Message>`、`cancelProcess()`、`getTokenCount()`、`close()`
+  - 工具：`class X : ToolSet` + `@Tool(description = "...")` + `tools = listOf(tool(X()))`
+- GPU 需 manifest 内声明 `libvndksupport.so`、`libOpenCL.so`（`required="false"`），否则报 `Can not find OpenCL library on this device`。
+- 模型文件不要放 `assets/`；用 `filesDir` + 运行时下载/`adb push`。

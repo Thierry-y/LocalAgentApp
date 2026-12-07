@@ -1,0 +1,230 @@
+# AGENTS.md — 本仓库的工作约定（给编码 Agent）
+
+**项目**：LocalAgent — Android 端侧 AI 助理。用 LiteRT-LM 在手机上跑本地 LLM，做短信/Gmail 的摘要、回复，以及「给指定的人写封邮件」。
+**包名**：`com.yty.localagent` · **计划书**：[docs/litert-agent-plan.md](docs/litert-agent-plan.md)（方向变更先改计划书，再改代码）
+
+---
+
+## 1. 分工：什么交给人，什么自己做
+
+判断标准：**需要人的设备、账号、网络出口或眼睛的，一律交接，不要硬做。**
+
+### 必须交给人类（不要自己尝试）
+
+| 事项 | 原因 |
+|---|---|
+| 下载 `.litertlm` 模型（0.6–2.6 GB） | 大文件、HuggingFace 可能要登录/接受 Gemma license，且不该占用 Agent 会话的带宽与磁盘 |
+| 创建 Google Cloud 项目 / 启用 Gmail API / 创建 Android OAuth client | 需要账号与同意屏，包名 + SHA-1 绑定只能人工操作 |
+| 真机授权与测试 | 「允许受限设置」、运行时权限弹窗、通知使用权、电池优化白名单、OAuth 同意屏、点确认按钮 |
+| OAuth 重登 | 测试模式下 refresh token 7 天过期，只有人能重新授权 |
+| 花钱 / 申请配额 / 签名 / 上架 | 涉及账号与费用 |
+| 破坏性操作 | 卸载重装（丢本地库）、清 app data、删模型文件——先问再动 |
+| 验收类判断 | 「屏幕上长什么样」「这条短信摘要读起来对不对」 |
+
+### 可以自己做
+
+- 写/改代码、改 Gradle、写单测、`./gradlew :app:assembleDebug`、静态检查
+- 读官方文档、核对 AAR 里的真实 API、写/改计划书
+- 仓库内的脚本与临时验证（注意 §5 的沙箱限制）
+
+### 边界情况
+
+- 需要连续对话式验证（「发一条短信看它回什么」）→ 交给人类跑一轮，拿回日志再改。
+- 不确定某 API 在当前版本是否存在 → 用 §9 的 `javap` 方法自己查，不要猜，也不要靠记忆写代码。
+
+---
+
+## 2. 交接卡片：每次请人做事都用这个格式
+
+不要只说「请你跑一下」。按六段写：
+
+```
+### 交接：<一句话标题>
+
+1. 为什么需要你：<一句话>
+2. 你要做的事：
+   1) <步骤，可直接复制的命令>
+   2) ...
+3. 怎么算成功：<期望输出/文件大小/界面现象>
+4. 失败怎么办：<常见错误 → 处理方式>
+5. 需要回报：<贴哪段日志、截什么图、说哪个现象>
+6. 我这边不动：<你在操作期间我不会改哪些文件，避免冲突>
+```
+
+**示例**
+
+```
+### 交接：下载并推送 Qwen3-0.6B 模型
+
+1. 为什么需要你：586 MB 模型文件在 HuggingFace，可能要求登录；Agent 不下载大文件。
+2. 你要做：
+   1) 打开 https://huggingface.co/litert-community/Qwen3-0.6B
+   2) 下载 Qwen3-0.6B.litertlm 到 ~/Downloads/
+   3) 确认大小约 586 MB
+   4) adb push ~/Downloads/Qwen3-0.6B.litertlm /data/local/tmp/
+   5) adb shell run-as com.yty.localagent cp /data/local/tmp/Qwen3-0.6B.litertlm files/
+3. 怎么算成功：`adb shell run-as com.yty.localagent ls -l files/` 显示文件且大小一致。
+4. 失败怎么办：403/需要登录 → 在页面接受 license 后用带 token 的下载；`run-as` 报错 → 确认装的是 debug 包。
+5. 需要回报：文件大小 + 第 5 步的输出。
+6. 我这边不动：app/src/main 下的文件。
+```
+
+---
+
+## 3. 硬约束（违反会直接编译或运行失败）
+
+- **Kotlin 必须 2.4.x**（当前 `gradle/libs.versions.toml` 里是 2.2.10，M0 第一步就是升级）。`litertlm-android` 的 Kotlin metadata 是 2.4.0，2.2 编译器直接报 incompatible。
+- **`com.google.ai.edge.litertlm:litertlm-android:0.20.1`**，`minSdk = 24`。
+- **GPU 后端**：`AndroidManifest.xml` 的 `<application>` 内必须有 `libvndksupport.so`、`libOpenCL.so` 两条 `uses-native-library`（`required="false"`）。
+- **模型**：只用设备上的**绝对路径**（`filesDir` / `cacheDir`），**绝不**放 `assets/`，**绝不**提交进仓库（`.gitignore` 已含 `*.litertlm`）。
+- **Engine / Conversation 生命周期**：单线程独占；`initialize()` 不在主线程；`close()` 恰好一次；流式输出中要先 `cancelProcess()` 等 flow 结束再 close。
+- **不要引入 Hilt**：其注解处理器读不了该 AAR 的 Kotlin 2.4 metadata。用手写容器或 Koin。
+- **Compose 生命周期依赖 ≥ 2.10**：`collectAsStateWithLifecycle`、`viewModel()` 需要 `lifecycle-runtime-compose` / `lifecycle-viewmodel-compose`。
+- **`allowBackup` 必须是 `false`**：本地库里会存短信正文。
+- **短信权限顺序**：先「允许受限设置」，再请求 `READ_SMS/RECEIVE_SMS/SEND_SMS`；顺序反了系统不会给第二次机会。
+
+---
+
+## 4. 已知坑（踩过一次，别再踩）
+
+| 现象 | 原因 | 修法 |
+|---|---|---|
+| `metadata version is 2.4.0, but the compiler version 2.2.0 can read versions up to 2.3.0` | Kotlin 版本太低 | 升到 2.4.x（compose 插件同步升） |
+| 第一句回复报 `Can not find OpenCL library on this device` | manifest 缺 `uses-native-library` | 补两条，`required="false"` |
+| `close()` 抛 `IllegalStateException` | 关闭两次，或 `initialize` 失败后仍 close | close 后字段置 null；只在 initialize 成功后保存引用 |
+| 开屏卡死 / ANR | `Engine.initialize()` 在主线程 | 后台协程 + 单线程 executor |
+| 构建奇慢、安装 OOM | `.litertlm` 放进了 `assets/` | 移到 `filesDir`，运行时下载或 adb push |
+| 权限请求永远失败 | 没先开「允许受限设置」 | 按 §3 的顺序做向导，并逐机验证 |
+| 超长短信只发出去前半段 | 没分片 | `divideMessage` + `sendMultipartTextMessage` |
+| 同一条短信入库两次 | `SMS_RECEIVED` 与 `ContentObserver` 双写 | `raw_hash = sha256(address+body+date)` 去重 |
+| `~/.gradle/.../*.lck` 只读文件系统 | 当前沙箱把家目录挂成只读 | 见 §5 的 `GRADLE_USER_HOME` |
+| 构建报找不到 Gradle 发行版 | wrapper 要往 `~/.gradle/wrapper` 写锁 | 同上，换 `GRADLE_USER_HOME` |
+| IDE 配置出现在 diff 里 | Android Studio 自动改 `.idea/` | 不要提交 `.idea/` 变更 |
+
+---
+
+## 5. 构建与验证
+
+```bash
+./gradlew :app:assembleDebug
+```
+
+当前沙箱下 `~/.gradle` 只读，直接跑会报锁文件错误，用仓库内的 `GRADLE_USER_HOME`：
+
+```bash
+GRADLE_USER_HOME="$PWD/.gradle-home" ./gradlew :app:assembleDebug
+```
+
+（`.gradle-home/` 已在 `.gitignore` 里；首次会重新下载依赖，之后可复用。）
+
+**验证门槛**：
+
+- 任何改动至少要让 `:app:assembleDebug` 通过，再声称完成。
+- 涉及推理、权限、短信收发、OAuth 的改动，**必须**由人类在真机验证后才算完成；Agent 不要凭编译通过就说「已修复」。
+- 涉及 UI 的改动，改完在回复里说明「需要真机看一眼」并列出看什么。
+
+---
+
+## 6. 隐私与安全红线
+
+- 短信/邮件正文**只留在设备本地**（Room + 用户目录）；不写日志、不上报、不发往任何第三方服务器。唯一的出网是 Google API（Gmail）。
+- 不引入任何分析/广告/崩溃上报 SDK；若将来要接，先做脱敏方案并征求同意。
+- OAuth token 存 `EncryptedSharedPreferences` / Keystore，不进普通 `SharedPreferences`。
+- **不把真实短信、邮箱地址、姓名粘进代码、测试 fixture、commit message 或 issue 文本**。测试数据一律用明显假的号码/地址。
+- 调试日志里打印消息内容要受开关控制，默认关闭。
+
+---
+
+## 7. 代码约定
+
+- Kotlin + Jetpack Compose，包名 `com.yty.localagent`；分层按计划书 §4：`core:llm` / `data` / `domain` / `app`（先把单 module 拆包，后续再模块化）。
+- 注释写「为什么」，不写「是什么」；中文注释可以。
+- UI 文案走 `res/values/strings.xml`（后续加 `values-zh`），不要硬编码在 Composable 里。
+- 状态用不可变 `data class` + `StateFlow`，不把可变对象暴露给 UI。
+- 新增依赖前先看计划书是否已列；没有就先问，别顺手引入。
+
+---
+
+## 8. 提交与推送（GitHub）
+
+**远端**：`git@github.com:Thierry-y/LocalAgentApp.git`，默认分支 `main`，SSH 认证（本机 key 已配好，无需 token）。
+
+### 8.1 何时必须推送
+
+用户的要求是「**大改节点之前，工作区必须已经在远端**」。以下节点开工前，先把当前状态提交并推送：
+
+- M0 起步（升 Kotlin 2.4.21、加 `litertlm` 依赖、改 manifest）
+- 引入 Room/KSP、拆模块（`core:llm` / `data` / `domain`）
+- 权限相关改动（受限权限向导、短信采集层、通知监听）
+- Gmail OAuth 接入、token 存储改造
+- 模型/后端切换这类会动 `Engine` 生命周期的重构
+- 批量移动/重命名文件、改包结构
+
+判断口径：**如果这次改动失败需要整体回滚，回滚成本 > 5 分钟的，就属于大改。**
+
+### 8.2 做法
+
+```bash
+git status --porcelain          # 只应包含预期文件
+git tag -a pre-<节点名> -m "<一句话说明>"   # 例如 pre-m0
+git push origin main --tags
+```
+
+推送后再开始改。tag 是给人用的回滚锚点：`git checkout pre-m0` 就能回到动手前。
+
+### 8.3 推送前自检
+
+- `git status --porcelain` 里没有意料之外的文件（尤其 `.idea/`、`build/`）。
+- `git log origin/main..HEAD` 能解释每一条待推送提交。
+- 没有把模型、凭据、真实消息内容带进 diff。
+
+### 8.4 绝不推送
+
+`*.litertlm`、`.gradle-home/`、`local.properties`、`keystore`/`*.jks`、OAuth client secret、真实短信/邮件样本、`.idea/` 变更。
+
+### 8.5 失败处理
+
+- 不反复重试刷屏。先用 `git ls-remote origin` 判断是网络问题还是权限问题。
+- 网络问题（SSH 超时）→ 告诉用户「已提交但未推送」，把 `git push` 交给人类在本地执行。
+- 权限问题（`Permission denied (publickey)`）→ 停下来交接，不要尝试换认证方式或改 remote 地址。
+
+### 8.6 其他约定
+
+- 一个里程碑内「能编译的最小改动」提交一次，message 用英文短句（与现有风格一致）。
+- 不改写已推送的历史（不 `--amend` 已推送提交、不 force push `main`）。
+- 与计划不符的实现要在 commit 正文里说明原因，或先更新计划书。
+
+---
+
+## 9. 快速事实与自查方法
+
+| 项 | 值 |
+|---|---|
+| 包名 / 应用 ID | `com.yty.localagent` |
+| minSdk / compileSdk / targetSdk | 24 / 37 / 37 |
+| AGP / Gradle | 9.5.3 / 9.6.0 |
+| Kotlin | 目标 2.4.21（当前 2.2.10，M0 升级） |
+| Compose BOM | 2026.02.01 |
+| 推理库 | `com.google.ai.edge.litertlm:litertlm-android:0.20.1` |
+| Gmail scope | `gmail.readonly` + `gmail.compose` |
+
+**模型清单**
+
+| 档位 | 文件 | 大小 | HF |
+|---|---|---|---|
+| 默认 | `Qwen3-0.6B.litertlm` | ~586 MB | litert-community/Qwen3-0.6B |
+| 均衡 | Gemma3-1B-IT | ~1005 MB | litert-community/Gemma3-1B-IT（需接受 license） |
+| 高质量 | `gemma-4-E2B-it.litertlm` | ~2583 MB | litert-community/gemma-4-E2B-it-litert-lm（需接受 license） |
+
+**API 不确定时的自查**（比翻文档快，且是当前安装版本的事实）：
+
+```bash
+# 解开 AAR 看真实签名
+unzip -o -q litertlm-android-0.20.1.aar -d aar
+unzip -o -q aar/classes.jar -d cls
+javap -p -cp cls com.google.ai.edge.litertlm.Conversation | head -40
+```
+
+已核实的关键形态：`Engine(EngineConfig(modelPath, backend, cacheDir, maxNumTokens))`、`engine.createConversation(ConversationConfig(systemInstruction, tools, automaticToolCalling, maxOutputToken, samplerConfig))`、`conversation.sendMessageAsync(text): Flow<Message>`、`cancelProcess()`、`getTokenCount()`；工具用 `class X : ToolSet` + `@Tool(description = "...")` + `tools = listOf(tool(X()))`。
+
+**参考文档**：[LiteRT-LM Overview](https://developers.google.com/edge/litert-lm/overview) · [Android Kotlin 指南](https://developers.google.com/edge/litert-lm/android) · [litert-community](https://huggingface.co/litert-community) · [dsh-go（权限/通知/前台服务参考）](https://github.com/ccch1mneyyy/dsh-go)
