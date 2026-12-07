@@ -69,9 +69,6 @@
     <string name="inbox_empty_action">Import last 90 days</string>
     <string name="inbox_count">%1$d messages on this device</string>
     <string name="inbox_last_sync">Last sync: %1$s</string>
-    <string name="inbox_realtime_on">Real-time SMS listening is on.</string>
-    <string name="inbox_realtime_off">RECEIVE_SMS is not granted; new SMS will not be saved in real time.</string>
-    <string name="inbox_realtime_off_short">Real-time listening off</string>
     <string name="inbox_clear">Clear local message store</string>
     <string name="inbox_clear_title">Clear local message store?</string>
     <string name="inbox_clear_body">This deletes all messages in the app database and cannot be undone. Messages stay in the system SMS app.</string>
@@ -87,30 +84,29 @@
     <string name="inbox_dismiss">Dismiss</string>
     <string name="inbox_cancel">Cancel</string>
 
-    <string name="perm_intro">LocalAgent needs SMS access to read history and receive new messages. This is a restricted permission on Android 13+, so there is an extra system switch.</string>
-    <string name="perm_scope_note">M1 only needs READ_SMS to show history; RECEIVE_SMS enables real-time messages; SEND_SMS is used by M3 replies.</string>
-    <string name="perm_step1_title">Step 1: Allow restricted settings (Android 13+)</string>
-    <string name="perm_step1_body">READ_SMS is a restricted permission. Open App info, tap the ⋮ menu, and allow restricted settings. Otherwise the permission dialog will be denied immediately and Android will not offer it again.</string>
+    <string name="perm_intro">LocalAgent reads the system SMS store to show the inbox. M1 does not run background SMS listening.</string>
+    <string name="perm_scope_note">M1 only requests READ_SMS; SEND_SMS will be requested in M3 when replying is implemented.</string>
+    <string name="perm_step1_title">Step 1: Request SMS read access</string>
+    <string name="perm_step1_body">Tap the button below and choose Allow on the system dialog. Most devices show it directly; if it is denied, use the troubleshooting card below.</string>
     <string name="perm_open_app_info">Open App info</string>
-    <string name="perm_step2_title">Step 2: Request SMS permissions</string>
-    <string name="perm_step2_body">After allowing restricted settings, come back and tap the button. Choose Allow for all three permissions on the system dialog. If the dialog no longer appears, grant SMS manually under App info → Permissions.</string>
     <string name="perm_request">Request SMS permissions</string>
     <string name="perm_recheck">Recheck permissions</string>
     <string name="perm_ready">SMS read access is ready.</string>
     <string name="perm_read">Read SMS (READ_SMS)</string>
-    <string name="perm_receive">Receive SMS (RECEIVE_SMS)</string>
-    <string name="perm_send">Send SMS (SEND_SMS, used by M3)</string>
     <string name="perm_m1_required">Required for M1</string>
-    <string name="perm_m1_realtime">Enables real-time ingest</string>
-    <string name="perm_m3_required">Needed for M3 replies</string>
     <string name="perm_granted">Granted</string>
     <string name="perm_denied">Not granted</string>
-    <string name="perm_probe_title">Step 3: Verify actual access</string>
+    <string name="perm_probe_title">Step 2: Verify actual access</string>
     <string name="perm_probe_body">If the permission shows as granted but reads still fail, a ROM-level switch is usually missing. Test it below.</string>
-    <string name="perm_rom_title">ROM-specific switch</string>
     <string name="perm_rom_miui">MIUI/HyperOS: App info → Permissions → SMS. If there is no Allow restricted settings item, check the App info ⋮ menu.</string>
     <string name="perm_rom_coloros">ColorOS/realme UI: App info → Permissions → SMS, and check any extra switch under Special permissions.</string>
     <string name="perm_rom_other">If your ROM has an extra SMS switch under Special permissions or Other permissions, enable it as well.</string>
     <string name="perm_step_label">STEP %1$d</string>
     <string name="perm_back_to_list">Back to inbox</string>
+
+    <string name="perm_troubleshoot_title">Request denied or still cannot read?</string>
+    <string name="perm_troubleshoot_body">Some Android 13+ devices require allowing restricted settings from App info ⋮ first. MIUI/ColorOS may also hide a second SMS switch under Permissions.</string>
+    <string name="inbox_sync_mode">Recent 7 days are refreshed when the inbox opens; no background listening.</string>
+    <string name="inbox_count_breakdown">Inbox %1$d · Sent %2$d</string>
+    <string name="inbox_sent_note">Only the system SMS store is read; RCS/rich messages are not available.</string>
 </resources>

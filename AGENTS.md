@@ -83,7 +83,7 @@
 - **Compose 生命周期依赖 ≥ 2.10**：`collectAsStateWithLifecycle`、`viewModel()` 需要 `lifecycle-runtime-compose` / `lifecycle-viewmodel-compose`。
 - **Room + KSP**：Room 2.8.5 + KSP 2.3.15 已在 AGP 9.5.3 / Kotlin 2.4.21 下验证；schema 导出到 `app/schemas/`，加字段前先看它。
 - **`allowBackup` 必须是 `false`**：本地库里会存短信正文。
-- **短信权限顺序**：先「允许受限设置」，再请求 `READ_SMS/RECEIVE_SMS/SEND_SMS`；顺序反了系统不会给第二次机会。
+- **短信权限**：M1 只请求 `READ_SMS`；`SEND_SMS` 到 M3 再加，`RECEIVE_SMS` 随实时监听一起推迟（M1 按需拉取）。K70 Pro 实测直接请求即可，受限设置只作为被拒后的排查入口。
 
 ---
 
@@ -96,10 +96,10 @@
 | `close()` 抛 `IllegalStateException` | 关闭两次，或 `initialize` 失败后仍 close | close 后字段置 null；只在 initialize 成功后保存引用 |
 | `getBenchmarkInfo()` 抛 `Benchmark is not enabled` / UI 没有 tok/s | `ExperimentalFlags.enableBenchmark` 默认 false，且必须初始化前设置 | `ExperimentalFlags.enableBenchmark = true` 放在 `Engine(...)` 之前 |
 | lint 报 `PermissionImpliesUnsupportedChromeOsHardware` | 声明了短信权限但没声明电话硬件特性 | manifest 加 `<uses-feature android:name="android.hardware.telephony" android:required="false"/>` |
-| 同一条短信导入两次 | `SMS_RECEIVED` 与 provider 同步双写 | 统一 `raw_hash = sha256(address+body+date)` 唯一索引，`INSERT IGNORE` |
+| 同一条短信导入两次 | 旧版 `SMS_RECEIVED` 与 provider 同步双写，时间戳差几秒导致 `raw_hash` 不同 | 已移除实时监听；DB v2 迁移清理广播副本和重复 `external_id`，未来只用 provider 按需拉取 |
 | 开屏卡死 / ANR | `Engine.initialize()` 在主线程 | 后台协程 + 单线程 executor |
 | 构建奇慢、安装 OOM | `.litertlm` 放进了 `assets/` | 移到 `filesDir`，运行时下载或 adb push |
-| 权限请求永远失败 | 没先开「允许受限设置」 | 按 §3 的顺序做向导，并逐机验证 |
+| 权限请求被拒 / 读不到 | 可能是受限设置或 ROM 二级开关，也可能只是用户拒绝 | 向导先直接请求，失败后再引导应用信息/权限页；逐机验证 |
 | 超长短信只发出去前半段 | 没分片 | `divideMessage` + `sendMultipartTextMessage` |
 | `~/.gradle/.../*.lck` 只读文件系统 | 当前沙箱把家目录挂成只读 | 见 §5 的 `GRADLE_USER_HOME` |
 | `Unable to create debug keystore in /home/<user>/.android` | 家目录只读，签名要写 `~/.android` | 见 §5 的 `ANDROID_USER_HOME` |

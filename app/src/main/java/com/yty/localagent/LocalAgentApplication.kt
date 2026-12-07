@@ -7,7 +7,6 @@ import com.yty.localagent.core.llm.ModelStore
 import com.yty.localagent.data.db.AppDatabase
 import com.yty.localagent.data.sms.SmsReader
 import com.yty.localagent.data.sms.SmsRepository
-import com.yty.localagent.data.sms.SmsSyncManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -28,7 +27,6 @@ class AppContainer(context: Context) {
     val database = AppDatabase.build(context)
     val smsReader = SmsReader(context)
     val smsRepository = SmsRepository(database.messageDao(), smsReader)
-    val smsSyncManager = SmsSyncManager(context, appScope, smsRepository)
 }
 
 class LocalAgentApplication : Application() {
@@ -38,7 +36,5 @@ class LocalAgentApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         container = AppContainer(this)
-        // 已授权时尽早挂上 ContentObserver；未授权时 start() 自己会跳过。
-        container.smsSyncManager.start()
     }
 }

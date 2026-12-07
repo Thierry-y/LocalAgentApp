@@ -1,6 +1,6 @@
 # LocalAgent 实现计划：LiteRT-LM 本地「邮件/短信摘要 + 自动回复」助理
 
-> 状态：M1 代码与构建完成，待真机验收（受限权限向导 / 历史导入 / 实时短信）；M0 已通过 Redmi K70 Pro 验收
+> 状态：M1 真机反馈后调整（按需拉取、不启用后台实时监听、补已发送短信），待复测；M0 已通过 Redmi K70 Pro 验收
 > 目标平台：Android，纯端侧推理（LiteRT-LM），不依赖云端 LLM
 > 相关文档：[LiteRT-LM Overview](https://developers.google.com/edge/litert-lm/overview) · [Android Kotlin 指南](https://developers.google.com/edge/litert-lm/android) · [litert-community 模型](https://huggingface.co/litert-community)
 
@@ -29,7 +29,7 @@
 
 | 能力 | 约束 | 对策 |
 |---|---|---|
-| 读短信 | `READ_SMS` / `RECEIVE_SMS` 属受限权限，Play 政策只给默认短信应用或极少数例外（不上架则不适用） | **已选全量读取**：`READ_SMS` + 首次导入 + `SMS_RECEIVED` 实时入库；代价是每台设备要走一次「允许受限设置 → 授权」向导（见 §5.5） |
+| 读短信 | `READ_SMS` / `RECEIVE_SMS` 属受限权限，Play 政策只给默认短信应用或极少数例外（不上架则不适用） | **已选全量读取**：M1 用 `READ_SMS` + 首次导入 + 进收件箱按需补拉；实时入库推迟到 M5 评估。局限：每台设备要授权一次，被拒时再走「受限设置」排查（见 §5.5） |
 | 发短信 | `SEND_SMS` 同样受限；直接调用 `SmsManager` 需默认短信应用 | 已授权的 `SmsManager.sendTextMessage` / `sendMultipartTextMessage`；回执用 `PendingIntent` 落本地状态 |
 | 读/写邮件 | Gmail API 的 `gmail.readonly` / `gmail.compose` 是受限 scope，公开发布需 CASA 安全评估；「测试」发布状态的 refresh token **7 天过期** | 自用走 OAuth「测试」模式（接受每周重登），或换成 Workspace「内部」应用（免验证、不过期）；发信走 `gmail.compose`（可建草稿也可直接发送），不额外要 `gmail.send` |
 | 自动回复 | 未确认即发送 = 产品与合规双重风险 | MVP 一律「草稿 + 一次确认」；`RemoteInput` 回复作为确认后的执行通道 |
@@ -51,15 +51,19 @@
 因此个人项目的选择其实是：
 
 - **A. 通知级（推荐）**：一次「通知使用权」授权，能看通知里出现的短信/邮件，能通过通知的 `RemoteInput` 回复。**不需要任何受限权限**，也不用改默认短信应用。
-- **B. 全量短信**：`READ_SMS` + `RECEIVE_SMS`，能读历史、可靠收发。代价是每台设备要做「允许受限设置 → 授权」的手动引导，且需要自己实现短信会话库（否则读到的原始表结构很难用）。
+- **B. 全量短信**：`READ_SMS`（M1 先不启用 `RECEIVE_SMS` 实时），能读历史、可靠收发。代价是需要自己维护短信会话库（否则读到的原始表结构很难用）；被拒时要做「受限设置」排查。
 - **C. 无障碍读屏**：拿不到通知正文时的兜底，能读任意界面文本，但权限观感最差，不建议作为主路径。
 
 **已定 B：全量短信**。理由：需求包含「给指定联系人写/回消息」且希望能看历史，通知级只能看到通知里出现过的片段。
 
+M1 真机反馈后缩小了实时范围：**只读历史，按需拉取，不启用 `SMS_RECEIVED` / `ContentObserver` 后台监听**。
+原因是用户不需要后台常驻，且广播时间戳与 provider `date` 可能差几秒，会让 `raw_hash` 不同而重复入库。
+实时入口留到 M5（Agent 批量/通知场景）再评估。
+
 B 的真实代价（要接受再开工）：
 
 - 每台设备（含重装后）都要走一次受限设置向导，向导写不好就会卡死在这一步；
-- 要自己维护短信会话库（`content://sms` + `SMS_RECEIVED` + `ContentObserver`），而不是复用系统短信 App；
+- 要自己维护短信会话库（`content://sms` + 按需补拉；实时监听推迟），而不是复用系统短信 App；
 - 双卡选择、MMS 不支持、RCS 降级这些边界要逐个处理；
 - 短信正文进本地库后，`allowBackup` 必须关掉。
 
@@ -252,21 +256,25 @@ send_log(thread_id TEXT, draft_hash TEXT, sent_at INTEGER)   -- 防重复回复/
 M1 实现额外加了 `type`（provider 的收件箱/已发送类型）、`read`（未读标记）、`external_id`（provider `_id`）
 三列；`raw_hash = sha256(address + "\0" + body + "\0" + date)` 唯一索引去重，`id = "sms:" + raw_hash`。
 
+DB v2 迁移只清数据不改表结构：删除有 provider 对应行的旧广播副本，以及同一 `external_id` 的重复行，
+用于修复 v1 实时监听时期已经产生的双入库。
+
 ### 5.5 短信采集：全量 `READ_SMS`（已定）
 
 **Manifest**
 
+M1 只声明/请求 `READ_SMS`；`SEND_SMS` 到 M3 发回复时再加，`RECEIVE_SMS` 随实时监听一起推迟。
+
 ```xml
 <uses-permission android:name="android.permission.READ_SMS"/>
-<uses-permission android:name="android.permission.RECEIVE_SMS"/>
-<uses-permission android:name="android.permission.SEND_SMS"/>
-<!-- 需要读订阅列表做双卡切换时再补 READ_PHONE_STATE，MVP 用系统默认订阅 -->
+<uses-feature android:name="android.hardware.telephony" android:required="false"/>
+<!-- M3: SEND_SMS；需要双卡切换时再补 READ_PHONE_STATE，MVP 用系统默认订阅 -->
 ```
 
 **权限引导（每台设备一次性，必须做成可诊断的向导，而不是一句「权限未授予」）**
 
-1. Android 13+：先引导到「应用信息 → 右上角菜单 → 允许受限设置」，再弹运行时权限；顺序反了就永远拿不到（系统不会给「拒绝且不再询问」之外的解释）。
-2. 之后 `requestPermissions(READ_SMS, RECEIVE_SMS, SEND_SMS)`。
+1. 先直接 `requestPermissions(READ_SMS)`。K70 Pro 实测不需要先开「允许受限设置」，系统弹窗会直接出现。
+2. 如果请求被拒或一直读不到，再把「应用信息 → 右上角 ⋮ → 允许受限设置」作为**排查项**显示，而不是强制第一步。
 3. 国产 ROM 二级开关：MIUI「权限管理 → 短信」、ColorOS「权限 → 短信」、部分机型在「特殊权限」里另有开关。
 4. 每一步都用 `checkSelfPermission` 实测，失败时告诉用户「卡在哪一步、点哪里」，并提供一键跳转 `ACTION_APPLICATION_DETAILS_SETTINGS`。
 5. 重装、换机、部分 ROM 的系统更新后需要重做；App 内要能随时重新进入这个向导。
@@ -274,8 +282,9 @@ M1 实现额外加了 `type`（provider 的收件箱/已发送类型）、`read`
 **读取**
 
 - 首次全量导入：`contentResolver.query(Telephony.Sms.CONTENT_URI)` 按 `date` 倒序，**限制最近 90 天 / 2000 条**，避免一次拉爆内存；M1 先在 InboxViewModel 的前台协程里导入，可取消。前台服务推迟到 M2/M5 的批量/后台任务，避免 M1 为了几十秒的导入额外引入通知与 FGS 权限。
-- 实时：`SMS_RECEIVED` 广播 + `Telephony.Sms.Intents.getMessagesFromIntent()`；多段短信用 `getDisplayMessageBody()` 合并，不要只取 `getMessageBody()`。
-- 变更同步：`ContentObserver` 监听 `content://sms`，覆盖系统短信 App 里的已读/删除。
+- 实时：M1 **不做**。进入收件箱时静默补拉最近 7 天，另有手动「同步」按钮；不再注册 `SMS_RECEIVED` / `ContentObserver`，避免后台常驻和双入库。
+- 已发送：同一个 provider 查询默认包含 `type=2`（已发送）；若 OEM provider 的 `content://sms` 不返回已发送，再单独查 `content://sms/sent` 兜底。RCS/富媒体消息不在 SMS provider 里，读不到。
+- 去重迁移：DB v1 → v2 会删除「有 provider 对应行的广播副本」以及同一 `external_id` 的重复行，修复旧版本已产生的双入库。
 - 去重：`raw_hash = sha256(address + body + date)`，`_id` 作为外部键。
 - 会话聚合：直接用 provider 的 `thread_id`，不要按号码自己拼。
 - RCS/富文本在 provider 里可能只剩占位文本 → 标记 `unsupported`，只展示不推理。
@@ -358,7 +367,7 @@ M1 实现额外加了 `type`（provider 的收件箱/已发送类型）、`read`
 | 阶段 | 内容 | 验收标准 | 估时 |
 |---|---|---|---|
 | **M0 探针（已完成）** | 升 Kotlin 2.4.21、加依赖/manifest、模型导入与 SHA-256 校验、`Engine` 加载、一条流式输出 | 真机（一台 GPU、一台 CPU-only）能输出中文且 `BenchmarkInfo` 有 tokens/s | 0.5–1 d |
-| **M1 采集（代码完成，待真机）** | 受限权限向导（受限设置/运行时权限/ROM 二级开关）+ 首次导入 + `SMS_RECEIVED` + `ContentObserver` + Room + 列表页 | 真机拿到历史短信与实时新短信；拒绝/未授权时向导能指到具体一步 | 3–4 d |
+| **M1 采集（调整后待复测）** | `READ_SMS` 权限向导（请求为主，受限设置/ROM 开关做排查）+ 首次导入 + 按需补拉 + 已发送/收件箱列表 + Room | 真机拿到历史短信（含已发送）；手动同步能拉到新短信；拒绝时向导能指到具体一步 | 3–4 d |
 | **M2 摘要** | 结构化摘要、批量、缓存、Inbox 卡片（分类/紧急度/待回复） | 20 条真实样本 summary 可读率 ≥ 90%，JSON 解析失败率 < 5% | 2 d |
 | **M3 短信回复** | 三种语气草稿、编辑、`SmsManager` 发送 + 回执状态、确认流程 | 能对短信完成一次「生成→改→发」闭环，失败有明确原因 | 2–3 d |
 | **M4 Gmail** | OAuth 登录与令牌管理、未读同步与 MIME 解析、回复、**新邮件起草 + 收件人解析 + 发送** | 说「给张伟写封邮件说周四会议改周五」能走完 候选确认→草稿→发送；token 过期能自动引导重登 | 3–4 d |
@@ -397,6 +406,8 @@ MVP = M0–M4（约 11–14 个工作日）；完整 Agent ≈ 19 个工作日�
 - **推理全部端侧**，Gmail 只是数据与投递通道。
 - **模型档位**：M0 用 Qwen3-0.6B 验证链路；M2 摘要质量验收前换 Gemma3-1B-IT 或 Gemma4-E2B，
   0.6B 保留为冒烟测试档。换模型是数据/配置层面的动作，不需要改推理代码。
+- **短信同步方式**：M1 按需拉取（进收件箱补 7 天 + 手动同步），不做 `SMS_RECEIVED` / `ContentObserver` 后台监听；
+  实时入口推迟到 M5 重新评估。M1 只请求 `READ_SMS`，`SEND_SMS` 到 M3 再加。
 
 待定：
 

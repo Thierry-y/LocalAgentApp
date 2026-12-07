@@ -7,19 +7,12 @@ import android.os.Build
 import androidx.core.content.ContextCompat
 import java.util.Locale
 
-data class SmsPermissionState(
-    val readSms: Boolean,
-    val receiveSms: Boolean,
-    val sendSms: Boolean,
-) {
-    /** M1 的列表/摘要只依赖 READ_SMS。 */
+/**
+ * M1 只需要 READ_SMS：收件箱在用户进入时补拉，不做后台监听。
+ * SEND_SMS 到 M3 发回复时再请求；RECEIVE_SMS 随实时监听一起推迟。
+ */
+data class SmsPermissionState(val readSms: Boolean) {
     val canReadHistory: Boolean get() = readSms
-
-    /** RECEIVE_SMS 决定新短信能不能实时入库。 */
-    val canReceiveLive: Boolean get() = receiveSms
-
-    /** SEND_SMS 到 M3 才用，不阻塞 M1。 */
-    val canSend: Boolean get() = sendSms
 }
 
 enum class RomHint {
@@ -32,20 +25,11 @@ enum class RomHint {
 
 object SmsPermissions {
 
-    val required: Array<String> = arrayOf(
-        Manifest.permission.READ_SMS,
-        Manifest.permission.RECEIVE_SMS,
-        Manifest.permission.SEND_SMS,
-    )
+    val required: Array<String> = arrayOf(Manifest.permission.READ_SMS)
 
     fun state(context: Context): SmsPermissionState = SmsPermissionState(
         readSms = granted(context, Manifest.permission.READ_SMS),
-        receiveSms = granted(context, Manifest.permission.RECEIVE_SMS),
-        sendSms = granted(context, Manifest.permission.SEND_SMS),
     )
-
-    /** Android 13 起 READ_SMS / SEND_SMS 属于受限权限，必须先允许受限设置。 */
-    fun needsRestrictedSettingsStep(): Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
 
     fun romHint(): RomHint? {
         val brand = (Build.MANUFACTURER + " " + Build.BRAND).lowercase(Locale.US)

@@ -19,6 +19,9 @@ interface MessageDao {
     @Query("SELECT COUNT(*) FROM messages")
     fun observeCount(): Flow<Int>
 
+    @Query("SELECT COUNT(*) FROM messages WHERE type = :type")
+    fun observeCountByType(type: Int): Flow<Int>
+
     @Query("SELECT COUNT(*) FROM messages")
     suspend fun count(): Int
 

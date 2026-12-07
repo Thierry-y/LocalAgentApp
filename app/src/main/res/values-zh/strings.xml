@@ -69,9 +69,6 @@
     <string name="inbox_empty_action">导入最近 90 天</string>
     <string name="inbox_count">本地共 %1$d 条</string>
     <string name="inbox_last_sync">上次同步：%1$s</string>
-    <string name="inbox_realtime_on">实时短信监听已开启。</string>
-    <string name="inbox_realtime_off">未授予 RECEIVE_SMS，新短信不会实时入库。</string>
-    <string name="inbox_realtime_off_short">实时监听未开启</string>
     <string name="inbox_clear">清空本地消息库</string>
     <string name="inbox_clear_title">清空本地消息库？</string>
     <string name="inbox_clear_body">这会删除本机数据库里的所有消息，无法恢复。短信仍保留在系统短信库里。</string>
@@ -87,30 +84,29 @@
     <string name="inbox_dismiss">关闭</string>
     <string name="inbox_cancel">取消</string>
 
-    <string name="perm_intro">LocalAgent 需要短信权限来读取历史并接收新消息。Android 13+ 上这是受限权限，所以多一个系统开关。</string>
-    <string name="perm_scope_note">M1 只需要 READ_SMS 展示历史；RECEIVE_SMS 用于实时新短信；SEND_SMS 到 M3 发回复时才用。</string>
-    <string name="perm_step1_title">第 1 步：允许受限设置（Android 13+）</string>
-    <string name="perm_step1_body">READ_SMS 是受限权限。先打开应用信息，点右上角 ⋮，允许「受限设置」。否则权限弹窗会直接被拒，而且系统不会再给第二次机会。</string>
+    <string name="perm_intro">LocalAgent 读取系统短信库来展示收件箱；M1 不做后台实时监听。</string>
+    <string name="perm_scope_note">M1 只请求 READ_SMS；SEND_SMS 到 M3 发回复时再请求。</string>
+    <string name="perm_step1_title">第 1 步：请求读取短信权限</string>
+    <string name="perm_step1_body">点下面的按钮，在系统弹窗里选择「允许」。大多数设备会直接弹出；如果被拒绝，再看下面的排查提示。</string>
     <string name="perm_open_app_info">打开应用信息</string>
-    <string name="perm_step2_title">第 2 步：请求短信权限</string>
-    <string name="perm_step2_body">允许受限设置后，回到这里点下面的按钮。系统弹窗里三项都请选择「允许」。如果弹窗不再出现，去应用信息 → 权限 → 短信里手动打开。</string>
     <string name="perm_request">请求短信权限</string>
     <string name="perm_recheck">重新检查权限</string>
     <string name="perm_ready">读取短信权限已就绪。</string>
     <string name="perm_read">读取短信（READ_SMS）</string>
-    <string name="perm_receive">接收短信（RECEIVE_SMS）</string>
-    <string name="perm_send">发送短信（SEND_SMS，M3 用）</string>
     <string name="perm_m1_required">M1 必需</string>
-    <string name="perm_m1_realtime">用于实时新短信</string>
-    <string name="perm_m3_required">M3 回复时使用</string>
     <string name="perm_granted">已授予</string>
     <string name="perm_denied">未授予</string>
-    <string name="perm_probe_title">第 3 步：验证实际读取</string>
+    <string name="perm_probe_title">第 2 步：验证实际读取</string>
     <string name="perm_probe_body">权限显示已授予但读不到，通常是 ROM 的二级开关没开。点下面按钮实测。</string>
-    <string name="perm_rom_title">国产 ROM 二级开关</string>
     <string name="perm_rom_miui">MIUI / HyperOS：应用信息 → 权限管理 → 短信；如果没有「允许受限设置」，检查应用信息右上角 ⋮ 菜单。</string>
     <string name="perm_rom_coloros">ColorOS / realme UI：应用信息 → 权限 → 短信，并检查「特殊权限」里是否还有额外开关。</string>
     <string name="perm_rom_other">如果你的 ROM 在「特殊权限 / 其他权限」里还有短信开关，也一起打开。</string>
     <string name="perm_step_label">第 %1$d 步</string>
     <string name="perm_back_to_list">返回收件箱</string>
+
+    <string name="perm_troubleshoot_title">请求被拒绝 / 还是读不到？</string>
+    <string name="perm_troubleshoot_body">Android 13+ 的部分设备需要先在应用信息右上角 ⋮ 允许「受限设置」；MIUI / ColorOS 还可能在「权限管理 → 短信」里有二级开关。</string>
+    <string name="inbox_sync_mode">进入收件箱时补拉最近 7 天；不做后台实时监听。</string>
+    <string name="inbox_count_breakdown">收件 %1$d · 已发送 %2$d</string>
+    <string name="inbox_sent_note">只读取系统短信库（SMS）；RCS / 富媒体消息不会出现在这里。</string>
 </resources>

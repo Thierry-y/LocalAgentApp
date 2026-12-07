@@ -23,15 +23,12 @@ import kotlinx.coroutines.launch
 data class InboxMessage(val text: String, val isError: Boolean)
 
 data class InboxUiState(
-    val permissions: SmsPermissionState = SmsPermissionState(
-        readSms = false,
-        receiveSms = false,
-        sendSms = false,
-    ),
-    val restrictedSettingsStep: Boolean = false,
+    val permissions: SmsPermissionState = SmsPermissionState(readSms = false),
     val romHint: RomHint? = null,
     val messages: List<MessageEntity> = emptyList(),
     val totalCount: Int = 0,
+    val inboxCount: Int = 0,
+    val sentCount: Int = 0,
     val importing: Boolean = false,
     val importProcessed: Int = 0,
     val importTotal: Int = 0,
@@ -47,20 +44,16 @@ class InboxViewModel(application: Application) : AndroidViewModel(application) {
     private val container = (application as LocalAgentApplication).container
     private val repository = container.smsRepository
     private val reader = container.smsReader
-    private val syncManager = container.smsSyncManager
-
-    private val _ui = MutableStateFlow(
-        InboxUiState(
-            restrictedSettingsStep = SmsPermissions.needsRestrictedSettingsStep(),
-            romHint = SmsPermissions.romHint(),
-        ),
-    )
-    val ui: StateFlow<InboxUiState> = _ui.asStateFlow()
 
     private val prefs = application.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
-    private var autoImportAttempted = false
+    private val _ui = MutableStateFlow(
+        InboxUiState(romHint = SmsPermissions.romHint()),
+    )
+    val ui: StateFlow<InboxUiState> = _ui.asStateFlow()
+
     private var importJob: Job? = null
+    private var silentSyncJob: Job? = null
 
     init {
         viewModelScope.launch {
@@ -73,44 +66,55 @@ class InboxViewModel(application: Application) : AndroidViewModel(application) {
                 _ui.update { it.copy(totalCount = count) }
             }
         }
-        refreshPermissions(autoImport = true)
+        viewModelScope.launch {
+            repository.inboxCount.collect { count ->
+                _ui.update { it.copy(inboxCount = count) }
+            }
+        }
+        viewModelScope.launch {
+            repository.sentCount.collect { count ->
+                _ui.update { it.copy(sentCount = count) }
+            }
+        }
+        refreshPermissions(autoSync = true)
     }
 
     /** 从「应用信息」返回、权限弹窗结束、或转屏回前台时都调用一次。 */
-    fun refreshPermissions(autoImport: Boolean = false) {
+    fun refreshPermissions(autoSync: Boolean = false) {
         val state = SmsPermissions.state(getApplication())
         _ui.update { it.copy(permissions = state) }
 
-        if (state.canReadHistory) {
-            syncManager.start()
-            if (autoImport && !autoImportAttempted) {
-                autoImportAttempted = true
-                if (!prefs.getBoolean(KEY_HISTORY_IMPORTED, false)) {
-                    // 第一次拿到 READ_SMS：即使 SMS_RECEIVED 已经先写了几条，也要补全历史。
-                    startImport(days = HISTORY_DAYS, limit = HISTORY_LIMIT, markHistory = true)
-                } else {
-                    // 进程被杀期间可能漏掉 SMS_RECEIVED；启动时静默补拉最近 7 天。
-                    // 不弹进度、不提示，Room Flow 有变化会自动刷新列表。
-                    viewModelScope.launch {
-                        runCatching { repository.importRecent(days = SILENT_SYNC_DAYS, limit = SILENT_SYNC_LIMIT) }
-                    }
+        if (!state.canReadHistory || !autoSync) return
+        // 用户点过「清空本地消息库」后不自动回填，等下一次手动同步再恢复。
+        if (!prefs.getBoolean(KEY_AUTO_SYNC, true)) return
+
+        if (!prefs.getBoolean(KEY_HISTORY_IMPORTED, false)) {
+            // 第一次拿到 READ_SMS：补全最近 90 天；startImport 内部会防重复。
+            startImport(days = HISTORY_DAYS, limit = HISTORY_LIMIT, markHistory = true)
+        } else if (!_ui.value.importing && silentSyncJob?.isActive != true) {
+            // 不做后台实时监听；每次进入/回到收件箱补拉最近 7 天，这样自己刚发的短信也能看到。
+            silentSyncJob = viewModelScope.launch {
+                runCatching {
+                    repository.importRecent(days = SILENT_SYNC_DAYS, limit = SILENT_SYNC_LIMIT)
+                }.onSuccess {
+                    _ui.update { it.copy(lastSyncAt = System.currentTimeMillis()) }
                 }
             }
-        } else {
-            syncManager.stop()
         }
     }
 
-    /** 请求权限弹窗关闭后调用；系统可能还没来得及刷新状态，所以延迟一帧再查。 */
+    /** 请求权限弹窗关闭后调用。 */
     fun onPermissionResult() {
-        refreshPermissions(autoImport = true)
+        refreshPermissions(autoSync = true)
     }
 
     fun importHistory() {
+        prefs.edit().putBoolean(KEY_AUTO_SYNC, true).apply()
         startImport(days = HISTORY_DAYS, limit = HISTORY_LIMIT, markHistory = true)
     }
 
     fun syncNow() {
+        prefs.edit().putBoolean(KEY_AUTO_SYNC, true).apply()
         startImport(days = SYNC_DAYS, limit = SYNC_LIMIT)
     }
 
@@ -123,10 +127,15 @@ class InboxViewModel(application: Application) : AndroidViewModel(application) {
 
     fun clearAll() {
         if (_ui.value.importing) return
+        silentSyncJob?.cancel()
+        silentSyncJob = null
         viewModelScope.launch {
             runCatching { repository.clearAll() }
                 .onSuccess {
-                    prefs.edit().putBoolean(KEY_HISTORY_IMPORTED, false).apply()
+                    prefs.edit()
+                        .putBoolean(KEY_HISTORY_IMPORTED, false)
+                        .putBoolean(KEY_AUTO_SYNC, false)
+                        .apply()
                     _ui.update {
                         it.copy(
                             lastSyncAt = null,
@@ -150,6 +159,8 @@ class InboxViewModel(application: Application) : AndroidViewModel(application) {
             _ui.update { it.copy(message = InboxMessage(getString(R.string.inbox_need_permission), true)) }
             return
         }
+        silentSyncJob?.cancel()
+        silentSyncJob = null
         _ui.update {
             it.copy(
                 importing = true,
@@ -218,6 +229,7 @@ class InboxViewModel(application: Application) : AndroidViewModel(application) {
         const val SILENT_SYNC_DAYS = 7
         const val SILENT_SYNC_LIMIT = 500
         const val PREFS = "sms_sync"
-        const val KEY_HISTORY_IMPORTED = "history_imported"
+        const val KEY_HISTORY_IMPORTED = "history_imported_v2"
+        const val KEY_AUTO_SYNC = "auto_sync"
     }
 }

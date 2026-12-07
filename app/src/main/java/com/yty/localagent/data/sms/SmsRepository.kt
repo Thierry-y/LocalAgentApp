@@ -1,5 +1,6 @@
 package com.yty.localagent.data.sms
 
+import android.provider.Telephony
 import com.yty.localagent.data.db.MessageDao
 import com.yty.localagent.data.db.MessageEntity
 import kotlinx.coroutines.Dispatchers
@@ -21,6 +22,8 @@ class SmsRepository(
     /** 列表只取最近一批，避免 2000 条全部进 Compose；总条数另走 observeCount。 */
     val recentMessages: Flow<List<MessageEntity>> = dao.observeRecent(LIST_LIMIT)
     val totalCount: Flow<Int> = dao.observeCount()
+    val inboxCount: Flow<Int> = dao.observeCountByType(Telephony.Sms.MESSAGE_TYPE_INBOX)
+    val sentCount: Flow<Int> = dao.observeCountByType(Telephony.Sms.MESSAGE_TYPE_SENT)
 
     // 静默同步、手动导入、清空可能并发；串行化写入，避免清空后又被旧任务写回来。
     private val writeMutex = Mutex()
@@ -38,8 +41,6 @@ class SmsRepository(
     /** SMS_RECEIVED 直接入库；raw_hash 保证和后续 provider 同步不会重复。 */
     suspend fun importIncoming(messages: List<RawSms>): SmsImportResult =
         insert(messages, onProgress = { _, _ -> })
-
-    suspend fun count(): Int = withContext(Dispatchers.IO) { dao.count() }
 
     suspend fun clearAll() = withContext(Dispatchers.IO) {
         writeMutex.withLock { dao.deleteAll() }

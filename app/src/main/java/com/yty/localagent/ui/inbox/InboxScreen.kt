@@ -75,7 +75,7 @@ fun InboxScreen(
 
     LifecycleResumeEffect(Unit) {
         // 从「应用信息 / 允许受限设置」返回后自动重查，避免用户手动找「重新检查」。
-        viewModel.refreshPermissions(autoImport = true)
+        viewModel.refreshPermissions(autoSync = true)
         onPauseOrDispose { }
     }
 
@@ -112,7 +112,7 @@ fun InboxScreen(
                         ),
                     )
                 },
-                onRecheck = { viewModel.refreshPermissions(autoImport = true) },
+                onRecheck = { viewModel.refreshPermissions(autoSync = true) },
                 onProbe = viewModel::probeRead,
                 onClose = { showPermissionWizard = false },
                 onDismissMessage = viewModel::dismissMessage,
@@ -185,44 +185,20 @@ private fun PermissionWizard(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
 
-        if (state.restrictedSettingsStep) {
-            StepCard(
-                step = 1,
-                title = stringResource(R.string.perm_step1_title),
-                body = stringResource(R.string.perm_step1_body),
-            ) {
-                Button(onClick = onOpenAppInfo) {
-                    Text(stringResource(R.string.perm_open_app_info))
-                }
-            }
-        }
-
         StepCard(
-            step = if (state.restrictedSettingsStep) 2 else 1,
-            title = stringResource(R.string.perm_step2_title),
-            body = stringResource(R.string.perm_step2_body),
+            step = 1,
+            title = stringResource(R.string.perm_step1_title),
+            body = stringResource(R.string.perm_step1_body),
         ) {
             PermissionRow(
                 label = stringResource(R.string.perm_read),
                 granted = state.permissions.readSms,
                 note = stringResource(R.string.perm_m1_required),
             )
-            PermissionRow(
-                label = stringResource(R.string.perm_receive),
-                granted = state.permissions.receiveSms,
-                note = stringResource(R.string.perm_m1_realtime),
-            )
-            PermissionRow(
-                label = stringResource(R.string.perm_send),
-                granted = state.permissions.sendSms,
-                note = stringResource(R.string.perm_m3_required),
-            )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(
                     onClick = onRequest,
-                    enabled = !(state.permissions.readSms &&
-                        state.permissions.receiveSms &&
-                        state.permissions.sendSms),
+                    enabled = !state.permissions.readSms,
                 ) {
                     Text(stringResource(R.string.perm_request))
                 }
@@ -239,12 +215,8 @@ private fun PermissionWizard(
             }
         }
 
-        state.romHint?.let { hint ->
-            RomHintCard(hint)
-        }
-
         StepCard(
-            step = if (state.restrictedSettingsStep) 3 else 2,
+            step = 2,
             title = stringResource(R.string.perm_probe_title),
             body = stringResource(R.string.perm_probe_body),
         ) {
@@ -266,6 +238,10 @@ private fun PermissionWizard(
             }
         }
 
+        if (!state.permissions.canReadHistory || state.readProbe is SmsReadProbe.Failed) {
+            TroubleshootCard(state.romHint, onOpenAppInfo)
+        }
+
         if (state.canReadHistory) {
             OutlinedButton(onClick = onClose, modifier = Modifier.fillMaxWidth()) {
                 Text(stringResource(R.string.perm_back_to_list))
@@ -275,19 +251,35 @@ private fun PermissionWizard(
 }
 
 @Composable
-private fun RomHintCard(hint: RomHint) {
-    val text = when (hint) {
-        RomHint.MIUI -> stringResource(R.string.perm_rom_miui)
-        RomHint.COLOR_OS -> stringResource(R.string.perm_rom_coloros)
-        else -> stringResource(R.string.perm_rom_other)
-    }
+private fun TroubleshootCard(hint: RomHint?, onOpenAppInfo: () -> Unit) {
     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer)) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
             Text(
-                text = stringResource(R.string.perm_rom_title),
+                text = stringResource(R.string.perm_troubleshoot_title),
                 style = MaterialTheme.typography.titleSmall,
             )
-            Text(text = text, style = MaterialTheme.typography.bodySmall)
+            Text(
+                text = stringResource(R.string.perm_troubleshoot_body),
+                style = MaterialTheme.typography.bodySmall,
+            )
+            hint?.let {
+                Text(
+                    text = stringResource(
+                        when (it) {
+                            RomHint.MIUI -> R.string.perm_rom_miui
+                            RomHint.COLOR_OS -> R.string.perm_rom_coloros
+                            else -> R.string.perm_rom_other
+                        },
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+            Button(onClick = onOpenAppInfo) {
+                Text(stringResource(R.string.perm_open_app_info))
+            }
         }
     }
 }
@@ -383,22 +375,6 @@ private fun InboxContent(
             )
         }
 
-        if (!state.permissions.canReceiveLive) {
-            item(key = "realtime-warning") {
-                Card(
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.errorContainer,
-                    ),
-                ) {
-                    Text(
-                        text = stringResource(R.string.inbox_realtime_off),
-                        modifier = Modifier.padding(16.dp),
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                }
-            }
-        }
-
         if (state.messages.isEmpty() && !state.importing) {
             item(key = "empty") {
                 EmptyCard(onImportHistory)
@@ -436,6 +412,15 @@ private fun StatusCard(
                 text = stringResource(R.string.inbox_count, state.totalCount),
                 style = MaterialTheme.typography.titleMedium,
             )
+            Text(
+                text = stringResource(
+                    R.string.inbox_count_breakdown,
+                    state.inboxCount,
+                    state.sentCount,
+                ),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
             state.lastSyncAt?.let { timestamp ->
                 Text(
                     text = stringResource(R.string.inbox_last_sync, formatTimestamp(timestamp)),
@@ -444,20 +429,17 @@ private fun StatusCard(
                 )
             }
             Text(
-                text = stringResource(
-                    if (state.permissions.canReceiveLive) {
-                        R.string.inbox_realtime_on
-                    } else {
-                        R.string.inbox_realtime_off_short
-                    },
-                ),
+                text = stringResource(R.string.inbox_sync_mode),
                 style = MaterialTheme.typography.bodySmall,
-                color = if (state.permissions.canReceiveLive) {
-                    MaterialTheme.colorScheme.primary
-                } else {
-                    MaterialTheme.colorScheme.error
-                },
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            if (state.sentCount == 0) {
+                Text(
+                    text = stringResource(R.string.inbox_sent_note),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
             HorizontalDivider()
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = onSync, enabled = !state.importing) {

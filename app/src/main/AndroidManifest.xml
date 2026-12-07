@@ -27,9 +27,8 @@
         android:name="android.hardware.telephony"
         android:required="false" />
 
+    <!-- M1 只读短信；发送短信权限到 M3 再请求，实时广播监听暂不启用。 -->
     <uses-permission android:name="android.permission.READ_SMS" />
-    <uses-permission android:name="android.permission.RECEIVE_SMS" />
-    <uses-permission android:name="android.permission.SEND_SMS" />
 
     <application
         android:name=".LocalAgentApplication"
@@ -52,19 +51,6 @@
         <uses-native-library
             android:name="libOpenCL.so"
             android:required="false" />
-
-        <!--
-            SMS_RECEIVED 是系统保护广播；限定发送方必须持有 BROADCAST_SMS，
-            别把 receiver 暴露给任意应用。
-        -->
-        <receiver
-            android:name=".data.sms.SmsReceiver"
-            android:exported="true"
-            android:permission="android.permission.BROADCAST_SMS">
-            <intent-filter>
-                <action android:name="android.provider.Telephony.SMS_RECEIVED" />
-            </intent-filter>
-        </receiver>
 
         <activity
             android:name=".MainActivity"
