@@ -1,6 +1,7 @@
 package com.yty.localagent.ui.probe
 
 import android.text.format.Formatter
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -58,8 +59,12 @@ import com.yty.localagent.core.llm.ModelInspection
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ProbeScreen(viewModel: ProbeViewModel = viewModel()) {
+fun ProbeScreen(
+    onBack: () -> Unit = {},
+    viewModel: ProbeViewModel = viewModel(),
+) {
     val state by viewModel.ui.collectAsStateWithLifecycle()
+    BackHandler(onBack = onBack)
     val importLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument(),
     ) { uri ->
@@ -69,7 +74,14 @@ fun ProbeScreen(viewModel: ProbeViewModel = viewModel()) {
     Scaffold(
         modifier = Modifier.fillMaxSize(),
         topBar = {
-            TopAppBar(title = { Text(stringResource(R.string.probe_title)) })
+            TopAppBar(
+                title = { Text(stringResource(R.string.probe_title)) },
+                navigationIcon = {
+                    TextButton(onClick = onBack) {
+                        Text(stringResource(R.string.action_back))
+                    }
+                },
+            )
         },
     ) { innerPadding ->
         Column(

@@ -81,6 +81,7 @@
 - **Engine / Conversation 生命周期**：单线程独占；`initialize()` 不在主线程；`close()` 恰好一次；流式输出中要先 `cancelProcess()` 等 flow 结束再 close。
 - **不要引入 Hilt**：其注解处理器读不了该 AAR 的 Kotlin 2.4 metadata。用手写容器或 Koin。
 - **Compose 生命周期依赖 ≥ 2.10**：`collectAsStateWithLifecycle`、`viewModel()` 需要 `lifecycle-runtime-compose` / `lifecycle-viewmodel-compose`。
+- **Room + KSP**：Room 2.8.5 + KSP 2.3.15 已在 AGP 9.5.3 / Kotlin 2.4.21 下验证；schema 导出到 `app/schemas/`，加字段前先看它。
 - **`allowBackup` 必须是 `false`**：本地库里会存短信正文。
 - **短信权限顺序**：先「允许受限设置」，再请求 `READ_SMS/RECEIVE_SMS/SEND_SMS`；顺序反了系统不会给第二次机会。
 
@@ -94,11 +95,12 @@
 | 第一句回复报 `Can not find OpenCL library on this device` | manifest 缺 `uses-native-library` | 补两条，`required="false"` |
 | `close()` 抛 `IllegalStateException` | 关闭两次，或 `initialize` 失败后仍 close | close 后字段置 null；只在 initialize 成功后保存引用 |
 | `getBenchmarkInfo()` 抛 `Benchmark is not enabled` / UI 没有 tok/s | `ExperimentalFlags.enableBenchmark` 默认 false，且必须初始化前设置 | `ExperimentalFlags.enableBenchmark = true` 放在 `Engine(...)` 之前 |
+| lint 报 `PermissionImpliesUnsupportedChromeOsHardware` | 声明了短信权限但没声明电话硬件特性 | manifest 加 `<uses-feature android:name="android.hardware.telephony" android:required="false"/>` |
+| 同一条短信导入两次 | `SMS_RECEIVED` 与 provider 同步双写 | 统一 `raw_hash = sha256(address+body+date)` 唯一索引，`INSERT IGNORE` |
 | 开屏卡死 / ANR | `Engine.initialize()` 在主线程 | 后台协程 + 单线程 executor |
 | 构建奇慢、安装 OOM | `.litertlm` 放进了 `assets/` | 移到 `filesDir`，运行时下载或 adb push |
 | 权限请求永远失败 | 没先开「允许受限设置」 | 按 §3 的顺序做向导，并逐机验证 |
 | 超长短信只发出去前半段 | 没分片 | `divideMessage` + `sendMultipartTextMessage` |
-| 同一条短信入库两次 | `SMS_RECEIVED` 与 `ContentObserver` 双写 | `raw_hash = sha256(address+body+date)` 去重 |
 | `~/.gradle/.../*.lck` 只读文件系统 | 当前沙箱把家目录挂成只读 | 见 §5 的 `GRADLE_USER_HOME` |
 | `Unable to create debug keystore in /home/<user>/.android` | 家目录只读，签名要写 `~/.android` | 见 §5 的 `ANDROID_USER_HOME` |
 | 构建报找不到 Gradle 发行版 | wrapper 要往 `~/.gradle/wrapper` 写锁 | 同上，换 `GRADLE_USER_HOME` |
@@ -209,6 +211,7 @@ git push origin main --tags
 | Kotlin | 2.4.21（M0 已升级） |
 | Compose BOM | 2026.02.01 |
 | 推理库 | `com.google.ai.edge.litertlm:litertlm-android:0.20.1` |
+| Room / KSP | 2.8.5 / 2.3.15（KSP 2.3 起与 Kotlin 版本解耦） |
 | 打包 ABI | `arm64-v8a` / `x86_64`（AAR 只有这两个） |
 | Gmail scope | `gmail.readonly` + `gmail.compose` |
 

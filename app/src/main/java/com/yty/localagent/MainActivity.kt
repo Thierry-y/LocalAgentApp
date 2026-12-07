@@ -4,6 +4,12 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import com.yty.localagent.ui.inbox.InboxScreen
 import com.yty.localagent.ui.probe.ProbeScreen
 import com.yty.localagent.ui.theme.LocalAgentTheme
 
@@ -13,8 +19,18 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             LocalAgentTheme {
-                ProbeScreen()
+                LocalAgentRoot()
             }
         }
+    }
+}
+
+@Composable
+private fun LocalAgentRoot() {
+    var showProbe by rememberSaveable { mutableStateOf(false) }
+    if (showProbe) {
+        ProbeScreen(onBack = { showProbe = false })
+    } else {
+        InboxScreen(onOpenProbe = { showProbe = true })
     }
 }

@@ -1,6 +1,6 @@
 # LocalAgent 实现计划：LiteRT-LM 本地「邮件/短信摘要 + 自动回复」助理
 
-> 状态：M0 完成（Redmi K70 Pro 真机验收：GPU / CPU 均能输出中文，Benchmark 正常）
+> 状态：M1 代码与构建完成，待真机验收（受限权限向导 / 历史导入 / 实时短信）；M0 已通过 Redmi K70 Pro 验收
 > 目标平台：Android，纯端侧推理（LiteRT-LM），不依赖云端 LLM
 > 相关文档：[LiteRT-LM Overview](https://developers.google.com/edge/litert-lm/overview) · [Android Kotlin 指南](https://developers.google.com/edge/litert-lm/android) · [litert-community 模型](https://huggingface.co/litert-community)
 
@@ -98,7 +98,7 @@ B 的真实代价（要接受再开工）：
 | 构建 | 现有 AGP 9.5.3 + Gradle 9.6 + Compose BOM 2026.02.01 | 已验证可用 |
 | minSdk | 24（保持） | AAR 要求 24；`RemoteInput` 直接回复也是 24+ |
 | 生命周期/Compose | lifecycle 2.6.1 → **2.10.x** | 需要 `collectAsStateWithLifecycle`、`viewModel()` |
-| 持久化 | Room + KSP（KSP 版本与 Kotlin 2.4.21 对齐） | 消息/摘要/草稿的结构化查询与去重 |
+| 持久化 | Room 2.8.5 + KSP 2.3.15 | 消息/摘要/草稿的结构化查询与去重；KSP 2.3 起不再绑定 Kotlin 版本，AGP 9.5.3 下已验证可用 |
 | DI | 手写容器或 Koin，**不用 Hilt** | `litertlm-android` 的 Kotlin 2.4 metadata 与旧版 Hilt 注解处理器不兼容，MVP 没必要引入 |
 | 后台 | WorkManager + 前台服务 | 批量摘要、模型下载 |
 
@@ -249,6 +249,9 @@ drafts(id TEXT PK, thread_id TEXT, tone TEXT, text TEXT, state TEXT, created_at 
 send_log(thread_id TEXT, draft_hash TEXT, sent_at INTEGER)   -- 防重复回复/死循环
 ```
 
+M1 实现额外加了 `type`（provider 的收件箱/已发送类型）、`read`（未读标记）、`external_id`（provider `_id`）
+三列；`raw_hash = sha256(address + "\0" + body + "\0" + date)` 唯一索引去重，`id = "sms:" + raw_hash`。
+
 ### 5.5 短信采集：全量 `READ_SMS`（已定）
 
 **Manifest**
@@ -270,7 +273,7 @@ send_log(thread_id TEXT, draft_hash TEXT, sent_at INTEGER)   -- 防重复回复/
 
 **读取**
 
-- 首次全量导入：`contentResolver.query(Telephony.Sms.CONTENT_URI)` 按 `date` 倒序，**限制最近 90 天 / 2000 条**，避免一次拉爆内存；导入放前台服务，可取消。
+- 首次全量导入：`contentResolver.query(Telephony.Sms.CONTENT_URI)` 按 `date` 倒序，**限制最近 90 天 / 2000 条**，避免一次拉爆内存；M1 先在 InboxViewModel 的前台协程里导入，可取消。前台服务推迟到 M2/M5 的批量/后台任务，避免 M1 为了几十秒的导入额外引入通知与 FGS 权限。
 - 实时：`SMS_RECEIVED` 广播 + `Telephony.Sms.Intents.getMessagesFromIntent()`；多段短信用 `getDisplayMessageBody()` 合并，不要只取 `getMessageBody()`。
 - 变更同步：`ContentObserver` 监听 `content://sms`，覆盖系统短信 App 里的已读/删除。
 - 去重：`raw_hash = sha256(address + body + date)`，`_id` 作为外部键。
@@ -355,7 +358,7 @@ send_log(thread_id TEXT, draft_hash TEXT, sent_at INTEGER)   -- 防重复回复/
 | 阶段 | 内容 | 验收标准 | 估时 |
 |---|---|---|---|
 | **M0 探针（已完成）** | 升 Kotlin 2.4.21、加依赖/manifest、模型导入与 SHA-256 校验、`Engine` 加载、一条流式输出 | 真机（一台 GPU、一台 CPU-only）能输出中文且 `BenchmarkInfo` 有 tokens/s | 0.5–1 d |
-| **M1 采集** | 受限权限向导（受限设置/运行时权限/ROM 二级开关）+ 首次导入 + `SMS_RECEIVED` + `ContentObserver` + Room + 列表页 | 真机拿到历史短信与实时新短信；拒绝/未授权时向导能指到具体一步 | 3–4 d |
+| **M1 采集（代码完成，待真机）** | 受限权限向导（受限设置/运行时权限/ROM 二级开关）+ 首次导入 + `SMS_RECEIVED` + `ContentObserver` + Room + 列表页 | 真机拿到历史短信与实时新短信；拒绝/未授权时向导能指到具体一步 | 3–4 d |
 | **M2 摘要** | 结构化摘要、批量、缓存、Inbox 卡片（分类/紧急度/待回复） | 20 条真实样本 summary 可读率 ≥ 90%，JSON 解析失败率 < 5% | 2 d |
 | **M3 短信回复** | 三种语气草稿、编辑、`SmsManager` 发送 + 回执状态、确认流程 | 能对短信完成一次「生成→改→发」闭环，失败有明确原因 | 2–3 d |
 | **M4 Gmail** | OAuth 登录与令牌管理、未读同步与 MIME 解析、回复、**新邮件起草 + 收件人解析 + 发送** | 说「给张伟写封邮件说周四会议改周五」能走完 候选确认→草稿→发送；token 过期能自动引导重登 | 3–4 d |
