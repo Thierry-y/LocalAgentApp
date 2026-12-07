@@ -1,0 +1,33 @@
+package com.yty.localagent
+
+import android.app.Application
+import android.content.Context
+import com.yty.localagent.core.llm.LocalLlm
+import com.yty.localagent.core.llm.ModelStore
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+
+/**
+ * 手写依赖容器。计划书明确不用 Hilt：它的注解处理器读不了 litertlm 的 Kotlin 2.4 metadata。
+ * 后面加 Room / Gmail 时继续往这里挂，保持单一构造点。
+ */
+class AppContainer(context: Context) {
+    /**
+     * 进程级 scope：推理任务不能挂在 Activity/ViewModel 上，否则转屏或退出会把
+     * 正在流式输出的 Conversation 扔下不管，close 就会和原生回调打架。
+     */
+    val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    val modelStore = ModelStore(context)
+    val localLlm = LocalLlm(context)
+}
+
+class LocalAgentApplication : Application() {
+    lateinit var container: AppContainer
+        private set
+
+    override fun onCreate() {
+        super.onCreate()
+        container = AppContainer(this)
+    }
+}

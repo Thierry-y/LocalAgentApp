@@ -1,3 +1,54 @@
 <resources>
     <string name="app_name">LocalAgent</string>
+
+    <string name="probe_title">LocalAgent · M0 probe</string>
+    <string name="probe_model_section">Model</string>
+    <string name="probe_no_model">No model file yet. Import a .litertlm file to start.</string>
+    <string name="probe_model_hint">You can also adb push a .litertlm into the app\'s files/models/ directory, then reopen this screen.</string>
+    <string name="probe_import">Import .litertlm</string>
+    <string name="probe_importing">Importing model…</string>
+    <string name="probe_size">Size: %1$s</string>
+    <string name="probe_sha256">SHA-256</string>
+    <string name="probe_sha256_missing">not computed yet — tap Verify</string>
+    <string name="probe_verify">Verify SHA-256</string>
+    <string name="probe_verifying">Computing SHA-256…</string>
+    <string name="probe_context">Context: %1$d tokens</string>
+    <string name="probe_tool_calling">Tool calling: %1$s</string>
+    <string name="probe_yes">supported</string>
+    <string name="probe_no">not supported</string>
+    <string name="probe_switch_model">Switch model</string>
+
+    <string name="probe_backend">Backend</string>
+    <string name="probe_load">Load model</string>
+    <string name="probe_release">Release</string>
+    <string name="probe_status_idle">Model not loaded</string>
+    <string name="probe_status_loading">Loading %1$s on %2$s…</string>
+    <string name="probe_status_ready">%1$s · %2$s</string>
+    <string name="probe_status_failed">Failed: %1$s</string>
+    <string name="probe_fallback">GPU unavailable, fell back to CPU: %1$s</string>
+
+    <string name="probe_prompt">Prompt</string>
+    <string name="probe_generate">Generate</string>
+    <string name="probe_cancel">Cancel</string>
+    <string name="probe_output">Output</string>
+    <string name="probe_output_empty">The streamed response will appear here.</string>
+    <string name="probe_stats">Benchmark</string>
+    <string name="probe_stats_init">Engine init: %1$.2f s</string>
+    <string name="probe_stats_ttft">First token: %1$.2f s</string>
+    <string name="probe_stats_prefill">Prefill: %1$.1f tok/s (%2$d tokens)</string>
+    <string name="probe_stats_decode">Decode: %1$.1f tok/s (%2$d tokens)</string>
+    <string name="probe_stats_tokens">Context tokens used: %1$d</string>
+
+    <string name="probe_default_prompt">用中文简单介绍你自己，并说明你正在这台手机上本地运行。</string>
+    <string name="probe_need_model">Select or import a model first.</string>
+    <string name="probe_load_first">Load the model before generating.</string>
+    <string name="probe_release_first">Release the model before switching backend.</string>
+    <string name="probe_cancelled">Generation cancelled.</string>
+    <string name="probe_import_done">Model imported.</string>
+    <string name="probe_import_invalid_name">The selected file must end with .litertlm.</string>
+    <string name="probe_import_no_space">Not enough free storage to copy this model.</string>
+    <string name="probe_import_copy_failed">Failed to import the model file.</string>
+    <string name="probe_import_invalid_model">This file is not a valid LiteRT-LM model.</string>
+    <string name="probe_generation_failed">Generation failed.</string>
+    <string name="probe_dismiss">Dismiss</string>
 </resources>

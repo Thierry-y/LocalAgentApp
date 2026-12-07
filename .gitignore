@@ -20,3 +20,6 @@ local.properties
 .tmp/
 /aar/
 /cls/
+
+# 只读家目录下 ANDROID_USER_HOME 的替代（见 AGENTS.md §5）
+.android-home/

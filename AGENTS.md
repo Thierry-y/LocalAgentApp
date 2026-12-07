@@ -73,8 +73,9 @@
 
 ## 3. 硬约束（违反会直接编译或运行失败）
 
-- **Kotlin 必须 2.4.x**（当前 `gradle/libs.versions.toml` 里是 2.2.10，M0 第一步就是升级）。`litertlm-android` 的 Kotlin metadata 是 2.4.0，2.2 编译器直接报 incompatible。
+- **Kotlin 必须 2.4.x**（M0 已升到 2.4.21）。`litertlm-android` 的 Kotlin metadata 是 2.4.0，2.2 编译器直接报 incompatible。AGP 9.5 的内置 Kotlin 默认 KGP 是 2.2.10，靠 compose 插件版本把 KGP 对齐到 2.4.21，别再单独加 `kotlin-android`。
 - **`com.google.ai.edge.litertlm:litertlm-android:0.20.1`**，`minSdk = 24`。
+- **ABI 只打包 `arm64-v8a` / `x86_64`**：AAR 只有这两个 ABI 的 `liblitertlm_jni.so`，不加 `abiFilters` 会产出能装但加载模型必挂的 32 位 APK。
 - **GPU 后端**：`AndroidManifest.xml` 的 `<application>` 内必须有 `libvndksupport.so`、`libOpenCL.so` 两条 `uses-native-library`（`required="false"`）。
 - **模型**：只用设备上的**绝对路径**（`filesDir` / `cacheDir`），**绝不**放 `assets/`，**绝不**提交进仓库（`.gitignore` 已含 `*.litertlm`）。
 - **Engine / Conversation 生命周期**：单线程独占；`initialize()` 不在主线程；`close()` 恰好一次；流式输出中要先 `cancelProcess()` 等 flow 结束再 close。
@@ -98,6 +99,7 @@
 | 超长短信只发出去前半段 | 没分片 | `divideMessage` + `sendMultipartTextMessage` |
 | 同一条短信入库两次 | `SMS_RECEIVED` 与 `ContentObserver` 双写 | `raw_hash = sha256(address+body+date)` 去重 |
 | `~/.gradle/.../*.lck` 只读文件系统 | 当前沙箱把家目录挂成只读 | 见 §5 的 `GRADLE_USER_HOME` |
+| `Unable to create debug keystore in /home/<user>/.android` | 家目录只读，签名要写 `~/.android` | 见 §5 的 `ANDROID_USER_HOME` |
 | 构建报找不到 Gradle 发行版 | wrapper 要往 `~/.gradle/wrapper` 写锁 | 同上，换 `GRADLE_USER_HOME` |
 | IDE 配置出现在 diff 里 | Android Studio 自动改 `.idea/` | 不要提交 `.idea/` 变更 |
 
@@ -109,10 +111,10 @@
 ./gradlew :app:assembleDebug
 ```
 
-当前沙箱下 `~/.gradle` 只读，直接跑会报锁文件错误，用仓库内的 `GRADLE_USER_HOME`：
+当前沙箱下 `~/.gradle` 与 `~/.android` 只读，直接跑会报锁文件 / debug keystore 错误，两个路径都换到仓库内：
 
 ```bash
-GRADLE_USER_HOME="$PWD/.gradle-home" ./gradlew :app:assembleDebug
+GRADLE_USER_HOME="$PWD/.gradle-home" ANDROID_USER_HOME="$PWD/.android-home" ./gradlew :app:assembleDebug
 ```
 
 （`.gradle-home/` 已在 `.gitignore` 里；首次会重新下载依赖，之后可复用。）
@@ -180,7 +182,7 @@ git push origin main --tags
 
 ### 8.4 绝不推送
 
-`*.litertlm`、`.gradle-home/`、`local.properties`、`keystore`/`*.jks`、OAuth client secret、真实短信/邮件样本、`.idea/` 变更。
+`*.litertlm`、`.gradle-home/`、`.android-home/`、`local.properties`、`keystore`/`*.jks`、OAuth client secret、真实短信/邮件样本、`.idea/` 变更。
 
 ### 8.5 失败处理
 
@@ -203,9 +205,10 @@ git push origin main --tags
 | 包名 / 应用 ID | `com.yty.localagent` |
 | minSdk / compileSdk / targetSdk | 24 / 37 / 37 |
 | AGP / Gradle | 9.5.3 / 9.6.0 |
-| Kotlin | 目标 2.4.21（当前 2.2.10，M0 升级） |
+| Kotlin | 2.4.21（M0 已升级） |
 | Compose BOM | 2026.02.01 |
 | 推理库 | `com.google.ai.edge.litertlm:litertlm-android:0.20.1` |
+| 打包 ABI | `arm64-v8a` / `x86_64`（AAR 只有这两个） |
 | Gmail scope | `gmail.readonly` + `gmail.compose` |
 
 **模型清单**
@@ -226,5 +229,7 @@ javap -p -cp cls com.google.ai.edge.litertlm.Conversation | head -40
 ```
 
 已核实的关键形态：`Engine(EngineConfig(modelPath, backend, cacheDir, maxNumTokens))`、`engine.createConversation(ConversationConfig(systemInstruction, tools, automaticToolCalling, maxOutputToken, samplerConfig))`、`conversation.sendMessageAsync(text): Flow<Message>`、`cancelProcess()`、`getTokenCount()`；工具用 `class X : ToolSet` + `@Tool(description = "...")` + `tools = listOf(tool(X()))`。
+
+**0.20.1 的签名细节**：`getBenchmarkInfo()` 带 `@ExperimentalApi`，调用处要 `@OptIn(ExperimentalApi::class)`；`getTokenCount()`、`ModelInfo.maxContextTokens()` 是函数不是属性；`ModelInfo.from(path)` 可以在不加载 Engine 的情况下读元数据，用来校验模型文件。
 
 **参考文档**：[LiteRT-LM Overview](https://developers.google.com/edge/litert-lm/overview) · [Android Kotlin 指南](https://developers.google.com/edge/litert-lm/android) · [litert-community](https://huggingface.co/litert-community) · [dsh-go（权限/通知/前台服务参考）](https://github.com/ccch1mneyyy/dsh-go)

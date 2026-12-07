@@ -1,6 +1,6 @@
 # LocalAgent 实现计划：LiteRT-LM 本地「邮件/短信摘要 + 自动回复」助理
 
-> 状态：计划稿（M0 尚未开始）
+> 状态：M0 代码与构建完成，待真机（GPU / CPU 各一台）验收
 > 目标平台：Android，纯端侧推理（LiteRT-LM），不依赖云端 LLM
 > 相关文档：[LiteRT-LM Overview](https://developers.google.com/edge/litert-lm/overview) · [Android Kotlin 指南](https://developers.google.com/edge/litert-lm/android) · [litert-community 模型](https://huggingface.co/litert-community)
 
@@ -112,6 +112,10 @@ B 的真实代价（要接受再开工）：
 
 安装后按 `ActivityManager.isLowRamDevice` + 可用存储推荐档位；允许用户在设置里手动切换并下载。
 
+**M0 的模型获取方式**：不内置下载器。人工从 HuggingFace 下载 `.litertlm` 后，用应用内「导入」经 SAF 复制到
+`filesDir/models/`（或 adb push 到同一目录），导入时读 `ModelInfo` 元数据并计算 SHA-256。这样 M0
+不引入网络权限，也避免在 Agent 会话里搬 GB 级文件；下载/切档管理放到 M6。
+
 ---
 
 ## 4. 架构
@@ -137,7 +141,7 @@ B 的真实代价（要接受再开工）：
 └────────┬──────────────┘  └──────────┬────────────┘
          ▼                            ▼
    .litertlm 模型文件        NotificationListenerService
-   (filesDir，运行时下载)     ShareReceiver / (可选)IMAP 同步
+   (filesDir，导入 + 校验)    ShareReceiver / (可选)IMAP 同步
 ```
 
 ### 4.1 为什么所有推理集中在一个单线程执行器
@@ -338,7 +342,7 @@ send_log(thread_id TEXT, draft_hash TEXT, sent_at INTEGER)   -- 防重复回复/
 
 | 阶段 | 内容 | 验收标准 | 估时 |
 |---|---|---|---|
-| **M0 探针** | 升 Kotlin 2.4.21、加依赖/manifest、模型下载与校验、`Engine` 加载、一条流式输出 | 真机（一台 GPU、一台 CPU-only）能输出中文且 `BenchmarkInfo` 有 tokens/s | 0.5–1 d |
+| **M0 探针** | 升 Kotlin 2.4.21、加依赖/manifest、模型导入与 SHA-256 校验、`Engine` 加载、一条流式输出 | 真机（一台 GPU、一台 CPU-only）能输出中文且 `BenchmarkInfo` 有 tokens/s | 0.5–1 d |
 | **M1 采集** | 受限权限向导（受限设置/运行时权限/ROM 二级开关）+ 首次导入 + `SMS_RECEIVED` + `ContentObserver` + Room + 列表页 | 真机拿到历史短信与实时新短信；拒绝/未授权时向导能指到具体一步 | 3–4 d |
 | **M2 摘要** | 结构化摘要、批量、缓存、Inbox 卡片（分类/紧急度/待回复） | 20 条真实样本 summary 可读率 ≥ 90%，JSON 解析失败率 < 5% | 2 d |
 | **M3 短信回复** | 三种语气草稿、编辑、`SmsManager` 发送 + 回执状态、确认流程 | 能对短信完成一次「生成→改→发」闭环，失败有明确原因 | 2–3 d |
@@ -394,4 +398,11 @@ MVP = M0–M4（约 11–14 个工作日）；完整 Agent ≈ 19 个工作日�
   - `conversation.sendMessageAsync(text): Flow<Message>`、`cancelProcess()`、`getTokenCount()`、`close()`
   - 工具：`class X : ToolSet` + `@Tool(description = "...")` + `tools = listOf(tool(X()))`
 - GPU 需 manifest 内声明 `libvndksupport.so`、`libOpenCL.so`（`required="false"`），否则报 `Can not find OpenCL library on this device`。
-- 模型文件不要放 `assets/`；用 `filesDir` + 运行时下载/`adb push`。
+- 模型文件不要放 `assets/`；用 `filesDir` + 导入/`adb push`。
+- 0.20.1 的 AAR 只带 `arm64-v8a` / `x86_64` 的 `liblitertlm_jni.so`；不加 `abiFilters` 会产出
+  32 位 APK，能安装但加载模型时必然找不到 native 库。
+- `Conversation.getBenchmarkInfo()` 标了 `@ExperimentalApi`，需要 `@OptIn`；`getTokenCount()` 和
+  `ModelInfo.maxContextTokens()` 是函数，不是 Kotlin 属性，别按属性写。
+- `litert` 依赖的 manifest 会带 `FOREGROUND_SERVICE` / `WAKE_LOCK` / `ACCESS_NETWORK_STATE` /
+  `RECEIVE_BOOT_COMPLETED`（为 AiPack 下载模型准备）。M0 用 `tools:node="remove"` 移除了，
+  将来做下载时再按需加回。

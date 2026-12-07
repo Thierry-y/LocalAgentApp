@@ -1,0 +1,54 @@
+<resources>
+    <string name="app_name">LocalAgent</string>
+
+    <string name="probe_title">LocalAgent · M0 探针</string>
+    <string name="probe_model_section">模型</string>
+    <string name="probe_no_model">还没有模型文件。导入一个 .litertlm 文件开始。</string>
+    <string name="probe_model_hint">也可以把 .litertlm adb push 到应用私有目录 files/models/，然后重新打开本页。</string>
+    <string name="probe_import">导入 .litertlm</string>
+    <string name="probe_importing">正在导入模型…</string>
+    <string name="probe_size">大小：%1$s</string>
+    <string name="probe_sha256">SHA-256</string>
+    <string name="probe_sha256_missing">尚未计算 — 点「校验 SHA-256」</string>
+    <string name="probe_verify">校验 SHA-256</string>
+    <string name="probe_verifying">正在计算 SHA-256…</string>
+    <string name="probe_context">上下文：%1$d tokens</string>
+    <string name="probe_tool_calling">工具调用：%1$s</string>
+    <string name="probe_yes">支持</string>
+    <string name="probe_no">不支持</string>
+    <string name="probe_switch_model">切换模型</string>
+
+    <string name="probe_backend">后端</string>
+    <string name="probe_load">加载模型</string>
+    <string name="probe_release">释放</string>
+    <string name="probe_status_idle">模型未加载</string>
+    <string name="probe_status_loading">正在 %2$s 上加载 %1$s…</string>
+    <string name="probe_status_ready">%1$s · %2$s</string>
+    <string name="probe_status_failed">失败：%1$s</string>
+    <string name="probe_fallback">GPU 不可用，已回退到 CPU：%1$s</string>
+
+    <string name="probe_prompt">提示词</string>
+    <string name="probe_generate">生成</string>
+    <string name="probe_cancel">取消</string>
+    <string name="probe_output">输出</string>
+    <string name="probe_output_empty">流式输出会显示在这里。</string>
+    <string name="probe_stats">性能</string>
+    <string name="probe_stats_init">引擎加载：%1$.2f s</string>
+    <string name="probe_stats_ttft">首 token：%1$.2f s</string>
+    <string name="probe_stats_prefill">Prefill：%1$.1f tok/s（%2$d tokens）</string>
+    <string name="probe_stats_decode">Decode：%1$.1f tok/s（%2$d tokens）</string>
+    <string name="probe_stats_tokens">已用上下文 tokens：%1$d</string>
+
+    <string name="probe_default_prompt">用中文简单介绍你自己，并说明你正在这台手机上本地运行。</string>
+    <string name="probe_need_model">请先选择或导入模型。</string>
+    <string name="probe_load_first">请先加载模型再生成。</string>
+    <string name="probe_release_first">切换后端前请先释放模型。</string>
+    <string name="probe_cancelled">已取消生成。</string>
+    <string name="probe_import_done">模型导入完成。</string>
+    <string name="probe_import_invalid_name">选中的文件必须以 .litertlm 结尾。</string>
+    <string name="probe_import_no_space">剩余存储空间不足以复制这个模型。</string>
+    <string name="probe_import_copy_failed">导入模型文件失败。</string>
+    <string name="probe_import_invalid_model">该文件不是有效的 LiteRT-LM 模型。</string>
+    <string name="probe_generation_failed">生成失败。</string>
+    <string name="probe_dismiss">关闭</string>
+</resources>
