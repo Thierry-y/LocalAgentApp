@@ -1,6 +1,6 @@
 # LocalAgent 实现计划：LiteRT-LM 本地「邮件/短信摘要 + 自动回复」助理
 
-> 状态：M0 代码与构建完成，待真机（GPU / CPU 各一台）验收
+> 状态：M0 真机 GPU / CPU 已能输出中文（Redmi K70 Pro）；补 `ExperimentalFlags.enableBenchmark` 后待复测 tok/s
 > 目标平台：Android，纯端侧推理（LiteRT-LM），不依赖云端 LLM
 > 相关文档：[LiteRT-LM Overview](https://developers.google.com/edge/litert-lm/overview) · [Android Kotlin 指南](https://developers.google.com/edge/litert-lm/android) · [litert-community 模型](https://huggingface.co/litert-community)
 
@@ -403,6 +403,9 @@ MVP = M0–M4（约 11–14 个工作日）；完整 Agent ≈ 19 个工作日�
   32 位 APK，能安装但加载模型时必然找不到 native 库。
 - `Conversation.getBenchmarkInfo()` 标了 `@ExperimentalApi`，需要 `@OptIn`；`getTokenCount()` 和
   `ModelInfo.maxContextTokens()` 是函数，不是 Kotlin 属性，别按属性写。
+- 只 opt-in 不够：必须在 **Engine 初始化前** 设置 `ExperimentalFlags.enableBenchmark = true`，
+  否则 `getBenchmarkInfo()` 会抛 `Benchmark is not enabled. Please make sure the BenchmarkParams is set
+  in the EngineSettings.`，UI 上就不会出现 tokens/s。
 - `litert` 依赖的 manifest 会带 `FOREGROUND_SERVICE` / `WAKE_LOCK` / `ACCESS_NETWORK_STATE` /
   `RECEIVE_BOOT_COMPLETED`（为 AiPack 下载模型准备）。M0 用 `tools:node="remove"` 移除了，
   将来做下载时再按需加回。

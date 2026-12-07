@@ -93,6 +93,7 @@
 | `metadata version is 2.4.0, but the compiler version 2.2.0 can read versions up to 2.3.0` | Kotlin 版本太低 | 升到 2.4.x（compose 插件同步升） |
 | 第一句回复报 `Can not find OpenCL library on this device` | manifest 缺 `uses-native-library` | 补两条，`required="false"` |
 | `close()` 抛 `IllegalStateException` | 关闭两次，或 `initialize` 失败后仍 close | close 后字段置 null；只在 initialize 成功后保存引用 |
+| `getBenchmarkInfo()` 抛 `Benchmark is not enabled` / UI 没有 tok/s | `ExperimentalFlags.enableBenchmark` 默认 false，且必须初始化前设置 | `ExperimentalFlags.enableBenchmark = true` 放在 `Engine(...)` 之前 |
 | 开屏卡死 / ANR | `Engine.initialize()` 在主线程 | 后台协程 + 单线程 executor |
 | 构建奇慢、安装 OOM | `.litertlm` 放进了 `assets/` | 移到 `filesDir`，运行时下载或 adb push |
 | 权限请求永远失败 | 没先开「允许受限设置」 | 按 §3 的顺序做向导，并逐机验证 |
@@ -230,6 +231,6 @@ javap -p -cp cls com.google.ai.edge.litertlm.Conversation | head -40
 
 已核实的关键形态：`Engine(EngineConfig(modelPath, backend, cacheDir, maxNumTokens))`、`engine.createConversation(ConversationConfig(systemInstruction, tools, automaticToolCalling, maxOutputToken, samplerConfig))`、`conversation.sendMessageAsync(text): Flow<Message>`、`cancelProcess()`、`getTokenCount()`；工具用 `class X : ToolSet` + `@Tool(description = "...")` + `tools = listOf(tool(X()))`。
 
-**0.20.1 的签名细节**：`getBenchmarkInfo()` 带 `@ExperimentalApi`，调用处要 `@OptIn(ExperimentalApi::class)`；`getTokenCount()`、`ModelInfo.maxContextTokens()` 是函数不是属性；`ModelInfo.from(path)` 可以在不加载 Engine 的情况下读元数据，用来校验模型文件。
+**0.20.1 的签名细节**：`getBenchmarkInfo()` 带 `@ExperimentalApi`，调用处要 `@OptIn(ExperimentalApi::class)`；并且必须在 Engine 初始化前设置 `ExperimentalFlags.enableBenchmark = true`，否则只会拿到 `Benchmark is not enabled`；`getTokenCount()`、`ModelInfo.maxContextTokens()` 是函数不是属性；`ModelInfo.from(path)` 可以在不加载 Engine 的情况下读元数据，用来校验模型文件。
 
 **参考文档**：[LiteRT-LM Overview](https://developers.google.com/edge/litert-lm/overview) · [Android Kotlin 指南](https://developers.google.com/edge/litert-lm/android) · [litert-community](https://huggingface.co/litert-community) · [dsh-go（权限/通知/前台服务参考）](https://github.com/ccch1mneyyy/dsh-go)

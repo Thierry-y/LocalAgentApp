@@ -11,6 +11,7 @@ import com.google.ai.edge.litertlm.ConversationConfig
 import com.google.ai.edge.litertlm.Engine
 import com.google.ai.edge.litertlm.EngineConfig
 import com.google.ai.edge.litertlm.ExperimentalApi
+import com.google.ai.edge.litertlm.ExperimentalFlags
 import com.google.ai.edge.litertlm.SamplerConfig
 import com.google.ai.edge.litertlm.ThinkingConfig
 import java.io.File
@@ -163,7 +164,11 @@ class LocalLlm(context: Context) {
     }
 
     /** 必须在 dispatcher 线程上调用；initialize() 成功过才允许 close()。 */
+    @OptIn(ExperimentalApi::class)
     private fun initializeEngine(model: ModelFile, backend: BackendKind) {
+        // 不开这个开关，getBenchmarkInfo() 会直接抛 "Benchmark is not enabled"。
+        // 它必须在 Engine 初始化前设置；M0 探针依赖它拿 decode tok/s。
+        ExperimentalFlags.enableBenchmark = true
         val config = EngineConfig(
             modelPath = model.path,
             backend = backend.toBackend(),
