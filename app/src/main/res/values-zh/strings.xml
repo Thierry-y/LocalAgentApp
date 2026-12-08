@@ -133,7 +133,7 @@
     <string name="summary_deadline">截止：%1$s</string>
     <string name="summary_action_required">需回复</string>
     <string name="summary_category_work">工作</string>
-    <string name="summary_category_personal">个人</string>
+    <string name="summary_category_personal">生活</string>
     <string name="summary_category_marketing">营销</string>
     <string name="summary_category_verification">验证码</string>
     <string name="summary_category_spam">垃圾</string>
@@ -144,4 +144,5 @@
     <string name="summary_clear">清除摘要</string>
     <string name="summary_cleared">摘要缓存已清除。</string>
     <string name="thread_me_prefix">我：</string>
+    <string name="thread_no_reply_needed">无需回复</string>
 </resources>

@@ -17,6 +17,13 @@ class SummaryPromptBuilder {
         - deadline：原文明确出现日期/时间时填 ISO-8601（例如 2026-12-07T09:00:00+01:00），否则为空字符串
         - category：work / personal / marketing / verification / spam / other
         - urgency：low / medium / high
+        分类规则：
+        - work：同事、客户、项目、会议、工作安排、公司/业务通知
+        - personal：亲友、快递/包裹/配送、保险、银行/账单、医疗、预约、生活服务
+        - marketing：促销/推广/退订
+        - verification：验证码
+        - spam：诈骗/垃圾
+        快递、包裹、保险、账单、医疗、预约等生活事务归 personal，不要归 work；只有明确的工作/公司业务才归 work。
         不要生成回复草稿，不要输出 suggested_reply。
         不要把已经回复过的内容当成待办；只关注最后一段对方还没被回复的消息。
         不要编造日期、金额、承诺、人名；原文没有的信息不要补。只输出 JSON。

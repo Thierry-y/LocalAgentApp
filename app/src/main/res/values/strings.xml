@@ -144,4 +144,5 @@
     <string name="summary_clear">Clear summaries</string>
     <string name="summary_cleared">Cached summaries cleared.</string>
     <string name="thread_me_prefix">Me:</string>
+    <string name="thread_no_reply_needed">No reply needed</string>
 </resources>

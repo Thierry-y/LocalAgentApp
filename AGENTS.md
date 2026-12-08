@@ -225,7 +225,7 @@ git push origin main --tags
 | 均衡 | Gemma3-1B-IT | ~1005 MB | litert-community/Gemma3-1B-IT（需接受 license） |
 | 高质量 | `gemma-4-E2B-it.litertlm` | ~2583 MB | litert-community/gemma-4-E2B-it-litert-lm（需接受 license） |
 
-M0 用 Qwen3-0.6B 只验证链路；M2 摘要质量验收前换 Gemma3-1B-IT 或 Gemma4-E2B。换模型不需要改推理代码，导入后在探针页切换即可。摘要缓存在 `thread_summaries` 表（按会话），换模型后点「清除摘要」再重新生成。M2 按会话聚合、只摘要未闭环会话，不生成建议回复（M3 再做）。
+M0 用 Qwen3-0.6B 只验证链路；M2 摘要质量验收前换 Gemma3-1B-IT 或 Gemma4-E2B。换模型不需要改推理代码，导入后在探针页切换即可。摘要缓存在 `thread_summaries` 表（按会话），换模型后点「清除摘要」再重新生成。M2 按会话聚合、只摘要未闭环会话，不生成建议回复（M3 再做）。分类用 prompt + `SummaryCategoryNormalizer` 校正生活类（包裹/保险/账单/医疗），验证码支持中英法。
 
 **API 不确定时的自查**（比翻文档快，且是当前安装版本的事实）：
 

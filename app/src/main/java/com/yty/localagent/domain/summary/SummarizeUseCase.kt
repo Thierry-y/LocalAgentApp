@@ -104,11 +104,15 @@ class SummarizeUseCase(
             if (item == null) {
                 missing += thread
             } else {
-                val source = thread.pendingInbound.lastOrNull()?.body ?: thread.latestMessage.body
+                val source = thread.pendingInbound
+                    .takeLast(3)
+                    .joinToString("\n") { it.body }
+                    .ifBlank { thread.latestMessage.body }
                 val sanitized = item.copy(
                     deadline = DeadlineSanitizer.sanitize(source, item.deadline),
                 )
-                if (save(thread, sanitized, modelLabel)) succeeded++ else failed++
+                val normalized = SummaryCategoryNormalizer.normalize(sanitized, source)
+                if (save(thread, normalized, modelLabel)) succeeded++ else failed++
             }
         }
 

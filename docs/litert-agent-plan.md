@@ -225,7 +225,10 @@ interface LocalLlm {
   schema 是 `{"summaries":[{thread_index,summary,key_points,action_required,deadline,category,urgency}]}`。
   万一当前后端/模型不支持 LLGuidance，自动回退到普通文本模式 + 提示词要求 JSON，再由 `SummaryResponseParser` 解析。
 - 批量：最多 3 个会话 / 1800 字符一批；一次点击最多处理 8 个未闭环会话，按 batch 串行。
-- 规则预筛：验证码（正则提取）、强营销（「退订」+ promo）、明显垃圾短信直接生成摘要，不占模型调用。
+- 规则预筛：验证码（正则提取，中英法）、强营销（「退订」+ promo）、明显垃圾短信直接生成摘要，不占模型调用。
+- 分类校正：prompt 明确 work 只给工作/公司业务；快递/包裹/保险/账单/医疗/预约等生活事务归 personal。
+  模型仍把这类归 work 时，`SummaryCategoryNormalizer` 用原文关键词（含法语 colis/livraison/assurance）兜底改成 personal。
+  验证码/营销/垃圾强制 `action_required = false`，卡片显示「无需回复」。
 - `deadline` 必须是可解析的 ISO-8601，且原文里要有日期/时间/相对时间线索，否则置空，避免小模型脑补。
 - 解析失败时对批内缺失的会话单条重试一次；仍失败则计入失败数，不写脏摘要。
 - 为了控制耗时：不做回复草稿、按会话合并、批量 3 个会话；20 条短信通常聚成远少于 20 个会话。

@@ -578,13 +578,17 @@ private fun ThreadCard(thread: ConversationThread) {
                 )
             }
 
+            val noReplyNeeded = thread.summaryVisible && summary?.actionRequired == false
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 SummaryBadge(
                     text = stringResource(
-                        if (thread.needsReply) R.string.thread_needs_reply
-                        else R.string.thread_replied,
+                        when {
+                            noReplyNeeded -> R.string.thread_no_reply_needed
+                            thread.needsReply -> R.string.thread_needs_reply
+                            else -> R.string.thread_replied
+                        },
                     ),
-                    container = if (thread.needsReply) {
+                    container = if (thread.needsReply && !noReplyNeeded) {
                         MaterialTheme.colorScheme.primaryContainer
                     } else {
                         MaterialTheme.colorScheme.surfaceVariant

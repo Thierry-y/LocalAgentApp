@@ -20,6 +20,16 @@ class RuleSummarizerTest {
     }
 
     @Test
+    fun extractsEnglishVerificationCode() {
+        val result = rules.summarize(thread("[Transocks]854004 is your verification code."))
+
+        assertEquals(SummaryCategory.VERIFICATION, result?.category)
+        assertTrue(result?.summary?.contains("854004") == true)
+        assertEquals(SummaryUrgency.HIGH, result?.urgency)
+        assertEquals(false, result?.actionRequired)
+    }
+
+    @Test
     fun detectsStrongMarketingMessages() {
         val result = rules.summarize(thread("限时优惠，全场 8 折，回复 TD 退订。"))
 

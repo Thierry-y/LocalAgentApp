@@ -71,7 +71,8 @@ class RuleSummarizer {
             """(?i)(?:验证码|校验码|动态码|动态密码|verification\s*code|otp)[^\d]{0,12}(\d{4,8})""",
         )
         val OTP_AFTER = Regex(
-            """(?i)(\d{4,8})\s*(?:是|为)?\s*(?:您的|你的)?\s*(?:验证码|校验码|动态码|verification\s*code|otp)""",
+            """(?i)(\d{4,8})\s*(?:(?:is|est)\s*)?(?:your|votre|您的|你的)?\s*""" +
+                """(?:verification\s*code|code\s*de\s*v[ée]rification|otp|验证码|校验码|动态码)""",
         )
     }
 }
