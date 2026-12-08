@@ -15,6 +15,7 @@ import com.yty.localagent.data.sms.SendResult
 import com.yty.localagent.data.sms.SmsPermissions
 import com.yty.localagent.domain.reply.DraftReplyUseCase
 import com.yty.localagent.domain.reply.ReplyTone
+import com.yty.localagent.domain.reply.ReplyTooSimilarException
 import com.yty.localagent.domain.reply.ReplyUnchangedException
 import com.yty.localagent.domain.summary.ConversationThread
 import java.security.MessageDigest
@@ -181,6 +182,13 @@ class ReplyViewModel(application: Application) : AndroidViewModel(application) {
                         message = ReplyMessage(getString(R.string.reply_generate_unchanged), true),
                     )
                 }
+            } catch (e: ReplyTooSimilarException) {
+                _ui.update {
+                    it.copy(
+                        generating = false,
+                        message = ReplyMessage(getString(R.string.reply_short_repeated), true),
+                    )
+                }
             } catch (e: Exception) {
                 _ui.update {
                     it.copy(
@@ -235,6 +243,13 @@ class ReplyViewModel(application: Application) : AndroidViewModel(application) {
                     it.copy(
                         revising = false,
                         message = ReplyMessage(getString(R.string.reply_revise_unchanged), true),
+                    )
+                }
+            } catch (e: ReplyTooSimilarException) {
+                _ui.update {
+                    it.copy(
+                        revising = false,
+                        message = ReplyMessage(getString(R.string.reply_short_repeated), true),
                     )
                 }
             } catch (e: Exception) {

@@ -13,7 +13,8 @@ class ReplyPromptBuilder {
         你是 LocalAgent 的短信回复助手。只根据给定会话写一条可以直接发送的中文短信正文。
         要求：
         - 第一人称、口语化，像真人发短信
-        - 简短：目标不超过 80 个汉字
+        - 简短语气：只回一个确认或一句极短答案（2–10 个汉字），例如「好的」「收到」「没问题」「去不了」「明天见」；不要复述对方的话，不要重复时间/地点/物品
+        - 正式/友好语气：目标不超过 80 个汉字
         - 只复述会话里出现过的事实，不编造日期、金额、承诺、人名；不确定的信息用 [待确认]
         - 验证码、营销、垃圾短信不要回复
         - 不要输出引号、Markdown、解释、标题或“回复：”前缀，只输出短信正文
@@ -26,6 +27,12 @@ class ReplyPromptBuilder {
     ): String = buildString {
         appendLine(toneInstruction(tone))
         appendLine("联系人：${thread.address.ifBlank { "对方" }}")
+        if (tone == ReplyTone.SHORT) {
+            appendLine("简短回复示例：")
+            appendLine("- 明天准时回家吃饭，记得带一瓶好酒 → 好的，没问题")
+            appendLine("- 周六的会你能来吗 → 能来 / 去不了")
+            appendLine("- 文件收到了吗 → 收到了")
+        }
         appendLine("最近对话：")
         contextMessages(thread).forEach { message ->
             val who = if (message.type == Telephony.Sms.MESSAGE_TYPE_SENT) "我" else "对方"
@@ -65,8 +72,17 @@ class ReplyPromptBuilder {
         appendLine("保持上面的语气和事实约束，只输出修改后的短信正文，不要解释。")
     }
 
+    fun shortRetryPrompt(thread: ConversationThread, badDraft: String): String = buildString {
+        appendLine("语气：极简。只回一个确认词或一句极短答案（2–10 个汉字），例如「好的」「收到」「没问题」「去不了」「明天见」。")
+        appendLine("联系人：${thread.address.ifBlank { "对方" }}")
+        appendLine("你上一版回复不合格，复述了对方的消息：")
+        appendLine(badDraft.trim())
+        appendLine()
+        appendLine("请只输出一个极短回复，不要包含对方消息里的时间、地点、物品，不要解释、不要寒暄。")
+    }
+
     private fun toneInstruction(tone: ReplyTone): String = when (tone) {
-        ReplyTone.SHORT -> "语气：极简、直接，一两句话回复，不寒暄。"
+        ReplyTone.SHORT -> "语气：极简。只回一个确认词或一句极短答案（2–10 个汉字），例如「好的」「收到」「没问题」「去不了」「明天见」。不要复述对方的话，不要重复时间/地点/物品，不要寒暄或解释。"
         ReplyTone.FORMAL -> "语气：正式、礼貌、完整，适合工作或商务沟通。"
         ReplyTone.FRIENDLY -> "语气：友好、自然、口语化，适合朋友或家人。"
     }

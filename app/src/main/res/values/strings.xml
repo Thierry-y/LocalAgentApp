@@ -195,4 +195,5 @@
     <string name="reply_thread">Reply</string>
     <string name="reply_generate_unchanged">Model returned the previous draft again; try a different tone or wording.</string>
     <string name="reply_revise_unchanged">The model returned the same draft; add a more specific instruction and try again.</string>
+    <string name="reply_short_repeated">The short reply repeated the message; try again or switch to Formal/Friendly.</string>
 </resources>

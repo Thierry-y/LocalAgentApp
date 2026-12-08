@@ -107,6 +107,7 @@
 | 回复草稿发送后丢失 | M3 草稿只放 ViewModel | 转屏保留；进程死亡丢失，发送正文仍在 `send_log` |
 | 发完一条后新消息来了，回复页仍卡在「已发送」 | 只看 `send_log.status`，没比较新 inbound | `sent` 用 `send_log.sentAt >= 最新 inbound.receivedAt` 判断；新 inbound 到达时清空旧草稿 |
 | 重新生成/让模型修改得到一模一样的草稿 | `SamplerConfig.seed` 固定 0，且 prompt 没带上一版 | 回复生成每次用随机 seed；prompt 带上一版并要求改写；原样返回时高温度重试一次并提示 |
+| 简短语气把对方消息复述一遍 | 只写「一两句话」约束不够 | `ShortReplyGuard` 限制 ≤16 字并检测原文 6 字连续片段；命中后重试短确认/短答案，仍失败则提示 |
 | `~/.gradle/.../*.lck` 只读文件系统 | 当前沙箱把家目录挂成只读 | 见 §5 的 `GRADLE_USER_HOME` |
 | `Unable to create debug keystore in /home/<user>/.android` | 家目录只读，签名要写 `~/.android` | 见 §5 的 `ANDROID_USER_HOME` |
 | 构建报找不到 Gradle 发行版 | wrapper 要往 `~/.gradle/wrapper` 写锁 | 同上，换 `GRADLE_USER_HOME` |
