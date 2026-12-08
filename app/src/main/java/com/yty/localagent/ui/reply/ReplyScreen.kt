@@ -318,22 +318,22 @@ private fun SendCard(state: ReplyUiState, onSend: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             val log = state.sendLog
-            when (log?.status) {
-                SendLogRepository.STATUS_SENDING -> {
+            when {
+                log?.status == SendLogRepository.STATUS_SENDING -> {
                     LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                     Text(
                         text = stringResource(R.string.reply_sending),
                         style = MaterialTheme.typography.bodySmall,
                     )
                 }
-                SendLogRepository.STATUS_SENT -> {
+                state.sent -> {
                     Text(
                         text = stringResource(R.string.reply_sent),
                         color = MaterialTheme.colorScheme.primary,
                         style = MaterialTheme.typography.bodyMedium,
                     )
                 }
-                SendLogRepository.STATUS_FAILED -> {
+                log?.status == SendLogRepository.STATUS_FAILED -> {
                     Text(
                         text = stringResource(
                             R.string.reply_send_failed,

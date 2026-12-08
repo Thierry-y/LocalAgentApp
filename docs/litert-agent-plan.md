@@ -250,6 +250,7 @@ System prompt 三条硬约束：
 - 发送前统一弹确认框，显示完整号码和正文；确认后 `SmsManager.divideMessage` + `sendMultipartTextMessage`，每段接 sent `PendingIntent`。
 - `send_log` 记录 sending/sent/failed 和每段回执计数；全部段落成功才把会话视为已回复，失败会保留会话并显示错误。
 - 回复页没有模型时自动加载探针页选中的模型；SEND_SMS 权限在回复页按需请求。
+- 回复页的「已发送」按 `send_log.sentAt` 与当前最新 inbound 比较；同一会话来了新消息后，旧 sent 不再锁住草稿，会自动清空旧草稿并允许重新生成。
 - M3 草稿暂存在 ReplyViewModel 内存（转屏保留，进程死亡丢失）；发送后的正文写 `send_log`。草稿历史表留到后续需要时再加。
 
 ### 5.3 Agent 工具层（M4）

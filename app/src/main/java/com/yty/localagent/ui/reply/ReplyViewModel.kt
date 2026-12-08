@@ -46,7 +46,13 @@ data class ReplyUiState(
 ) {
     val draft: String get() = drafts[tone.wire].orEmpty()
 
-    val sent: Boolean get() = sendLog?.status == SendLogRepository.STATUS_SENT
+    val sent: Boolean
+        get() {
+            val log = sendLog ?: return false
+            if (log.status != SendLogRepository.STATUS_SENT) return false
+            val latestInboundAt = thread?.latestInbound?.receivedAt ?: return true
+            return log.sentAt >= latestInboundAt
+        }
 
     val busy: Boolean
         get() = generating || revising || sending ||
@@ -86,7 +92,15 @@ class ReplyViewModel(application: Application) : AndroidViewModel(application) {
 
         threadJob = viewModelScope.launch {
             smsRepository.observeThread(threadId).collect { messages ->
+                val previousInboundId = _ui.value.thread?.latestInbound?.id
                 val thread = buildThread(threadId, messages)
+                val newInboundId = thread?.latestInbound?.id
+                val newInboundAt = thread?.latestInbound?.receivedAt ?: 0L
+                val sentAt = _ui.value.sendLog?.sentAt ?: 0L
+                val resetDraft = previousInboundId != null &&
+                    newInboundId != null &&
+                    newInboundId != previousInboundId &&
+                    newInboundAt > sentAt
                 _ui.update {
                     it.copy(
                         address = thread?.address.orEmpty(),
@@ -94,6 +108,9 @@ class ReplyViewModel(application: Application) : AndroidViewModel(application) {
                         latestInboundBody = thread?.pendingInbound?.lastOrNull()?.body
                             ?: thread?.latestInbound?.body.orEmpty(),
                         loaded = true,
+                        drafts = if (resetDraft) emptyMap() else it.drafts,
+                        instruction = if (resetDraft) "" else it.instruction,
+                        message = if (resetDraft) null else it.message,
                     )
                 }
             }
@@ -117,7 +134,7 @@ class ReplyViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun setTone(tone: ReplyTone) {
-        if (_ui.value.busy) return
+        if (_ui.value.busy || _ui.value.sent) return
         _ui.update { it.copy(tone = tone, message = null) }
     }
 
@@ -134,7 +151,7 @@ class ReplyViewModel(application: Application) : AndroidViewModel(application) {
     fun generateDraft() {
         val state = _ui.value
         val thread = state.thread ?: return
-        if (state.busy) return
+        if (state.busy || state.sent) return
 
         _ui.update { it.copy(generating = true, message = null) }
         viewModelScope.launch {
@@ -169,7 +186,7 @@ class ReplyViewModel(application: Application) : AndroidViewModel(application) {
     fun reviseDraft() {
         val state = _ui.value
         val thread = state.thread ?: return
-        if (state.busy) return
+        if (state.busy || state.sent) return
         val instruction = state.instruction.trim()
         if (instruction.isEmpty()) {
             _ui.update { it.copy(message = ReplyMessage(getString(R.string.reply_empty_instruction), true)) }
