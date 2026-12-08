@@ -8,13 +8,15 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
-    entities = [MessageEntity::class],
-    version = 2,
+    entities = [MessageEntity::class, SummaryEntity::class],
+    version = 3,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
 
     abstract fun messageDao(): MessageDao
+
+    abstract fun summaryDao(): SummaryDao
 
     companion object {
         private const val NAME = "localagent.db"
@@ -53,13 +55,37 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `summaries` (
+                      `message_id` TEXT NOT NULL,
+                      `summary` TEXT NOT NULL,
+                      `key_points` TEXT NOT NULL,
+                      `action_required` INTEGER NOT NULL,
+                      `deadline` INTEGER,
+                      `category` TEXT NOT NULL,
+                      `urgency` TEXT NOT NULL,
+                      `suggested_reply` TEXT NOT NULL,
+                      `model` TEXT NOT NULL,
+                      `created_at` INTEGER NOT NULL,
+                      PRIMARY KEY(`message_id`),
+                      FOREIGN KEY(`message_id`) REFERENCES `messages`(`id`)
+                        ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                    """.trimIndent(),
+                )
+            }
+        }
+
         fun build(context: Context): AppDatabase =
             Room.databaseBuilder(
                 context.applicationContext,
                 AppDatabase::class.java,
                 NAME,
             )
-                .addMigrations(MIGRATION_1_2)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                 .build()
     }
 }

@@ -2,16 +2,21 @@ package com.yty.localagent.ui.inbox
 
 import android.app.Application
 import android.content.Context
+import android.provider.Telephony
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.yty.localagent.LocalAgentApplication
 import com.yty.localagent.R
+import com.yty.localagent.core.llm.BackendKind
+import com.yty.localagent.core.llm.LlmState
 import com.yty.localagent.data.db.MessageEntity
 import com.yty.localagent.data.sms.RomHint
 import com.yty.localagent.data.sms.SmsAccessException
 import com.yty.localagent.data.sms.SmsPermissionState
 import com.yty.localagent.data.sms.SmsPermissions
 import com.yty.localagent.data.sms.SmsReadProbe
+import com.yty.localagent.domain.summary.MessageSummary
+import com.yty.localagent.domain.summary.toMessageSummary
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -35,8 +40,18 @@ data class InboxUiState(
     val readProbe: SmsReadProbe? = null,
     val lastSyncAt: Long? = null,
     val message: InboxMessage? = null,
+    val summaries: Map<String, MessageSummary> = emptyMap(),
+    val llm: LlmState = LlmState.Idle,
+    val summarizing: Boolean = false,
+    val summaryProcessed: Int = 0,
+    val summaryTotal: Int = 0,
 ) {
     val canReadHistory: Boolean get() = permissions.canReadHistory
+
+    val pendingSummaryCount: Int
+        get() = messages.count { message ->
+            message.type == Telephony.Sms.MESSAGE_TYPE_INBOX && !summaries.containsKey(message.id)
+        }
 }
 
 class InboxViewModel(application: Application) : AndroidViewModel(application) {
@@ -44,6 +59,10 @@ class InboxViewModel(application: Application) : AndroidViewModel(application) {
     private val container = (application as LocalAgentApplication).container
     private val repository = container.smsRepository
     private val reader = container.smsReader
+    private val summaryRepository = container.summaryRepository
+    private val summarizeUseCase = container.summarizeUseCase
+    private val localLlm = container.localLlm
+    private val modelStore = container.modelStore
 
     private val prefs = application.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
@@ -54,6 +73,7 @@ class InboxViewModel(application: Application) : AndroidViewModel(application) {
 
     private var importJob: Job? = null
     private var silentSyncJob: Job? = null
+    private var summaryJob: Job? = null
 
     init {
         viewModelScope.launch {
@@ -74,6 +94,22 @@ class InboxViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             repository.sentCount.collect { count ->
                 _ui.update { it.copy(sentCount = count) }
+            }
+        }
+        viewModelScope.launch {
+            summaryRepository.observeAll().collect { summaries ->
+                _ui.update {
+                    it.copy(
+                        summaries = summaries.associate { entity ->
+                            entity.messageId to entity.toMessageSummary()
+                        },
+                    )
+                }
+            }
+        }
+        viewModelScope.launch {
+            localLlm.state.collect { state ->
+                _ui.update { it.copy(llm = state) }
             }
         }
         refreshPermissions(autoSync = true)
@@ -126,11 +162,14 @@ class InboxViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun clearAll() {
-        if (_ui.value.importing) return
+        if (_ui.value.importing || _ui.value.summarizing) return
         silentSyncJob?.cancel()
         silentSyncJob = null
         viewModelScope.launch {
-            runCatching { repository.clearAll() }
+            runCatching {
+                summaryRepository.clearAll()
+                repository.clearAll()
+            }
                 .onSuccess {
                     prefs.edit()
                         .putBoolean(KEY_HISTORY_IMPORTED, false)
@@ -151,6 +190,135 @@ class InboxViewModel(application: Application) : AndroidViewModel(application) {
 
     fun dismissMessage() {
         _ui.update { it.copy(message = null) }
+    }
+
+    /**
+     * 只摘要 inbox 且没有缓存的消息，每次最多 20 条；模型未加载时自动加载
+     * 探针页选中的模型。sent 消息作为上下文展示，不做摘要。
+     */
+    fun summarizePending() {
+        if (summaryJob?.isActive == true || _ui.value.summarizing || _ui.value.importing) return
+        val state = _ui.value
+        val candidates = state.messages
+            .filter { it.type == Telephony.Sms.MESSAGE_TYPE_INBOX }
+            .filterNot { state.summaries.containsKey(it.id) }
+            .take(MAX_SUMMARIZE_PER_RUN)
+        if (candidates.isEmpty()) {
+            _ui.update {
+                it.copy(message = InboxMessage(getString(R.string.summary_none_pending), false))
+            }
+            return
+        }
+
+        _ui.update {
+            it.copy(
+                summarizing = true,
+                summaryProcessed = 0,
+                summaryTotal = candidates.size,
+                message = null,
+            )
+        }
+        summaryJob = viewModelScope.launch {
+            try {
+                val modelLabel = ensureModelForSummary() ?: return@launch
+                val result = summarizeUseCase.summarize(candidates, modelLabel) { processed, total ->
+                    _ui.update {
+                        it.copy(summaryProcessed = processed, summaryTotal = total)
+                    }
+                }
+                _ui.update {
+                    it.copy(
+                        summarizing = false,
+                        message = if (result.cancelled) {
+                            InboxMessage(getString(R.string.summary_cancelled), false)
+                        } else {
+                            val base = getString(
+                                R.string.summary_done,
+                                result.succeeded,
+                                result.failed,
+                            )
+                            val detail = result.errorMessage?.takeIf { result.failed > 0 }
+                            InboxMessage(
+                                text = if (detail == null) base else "$base\n$detail",
+                                isError = result.failed > 0,
+                            )
+                        },
+                    )
+                }
+            } catch (e: CancellationException) {
+                _ui.update {
+                    it.copy(
+                        summarizing = false,
+                        message = InboxMessage(getString(R.string.summary_cancelled), false),
+                    )
+                }
+            } catch (e: Exception) {
+                _ui.update {
+                    it.copy(
+                        summarizing = false,
+                        message = errorMessage(R.string.summary_failed, e),
+                    )
+                }
+            } finally {
+                _ui.update { if (it.summarizing) it.copy(summarizing = false) else it }
+            }
+        }
+    }
+
+    fun clearSummaries() {
+        if (_ui.value.summarizing) return
+        viewModelScope.launch {
+            runCatching { summaryRepository.clearAll() }
+                .onSuccess {
+                    _ui.update {
+                        it.copy(message = InboxMessage(getString(R.string.summary_cleared), false))
+                    }
+                }
+                .onFailure { error ->
+                    _ui.update { it.copy(message = errorMessage(R.string.inbox_db_error, error)) }
+                }
+        }
+    }
+
+    fun cancelSummarizing() {
+        summaryJob?.cancel()
+        _ui.update {
+            it.copy(message = InboxMessage(getString(R.string.summary_cancelling), false))
+        }
+    }
+
+    private suspend fun ensureModelForSummary(): String? {
+        (localLlm.state.value as? LlmState.Ready)?.let { return it.modelName }
+
+        val model = modelStore.selectedModel()
+        if (model == null) {
+            _ui.update {
+                it.copy(message = InboxMessage(getString(R.string.summary_no_model), true))
+            }
+            return null
+        }
+
+        localLlm.load(model, BackendKind.GPU)
+        return when (val state = localLlm.state.value) {
+            is LlmState.Ready -> state.modelName
+            is LlmState.Failed -> {
+                _ui.update {
+                    it.copy(
+                        message = InboxMessage(
+                            getString(R.string.summary_model_failed, state.message),
+                            true,
+                        ),
+                    )
+                }
+                null
+            }
+            else -> {
+                _ui.update {
+                    it.copy(message = InboxMessage(getString(R.string.summary_model_failed, ""), true))
+                }
+                null
+            }
+        }
     }
 
     private fun startImport(days: Int, limit: Int, markHistory: Boolean = false) {
@@ -231,5 +399,6 @@ class InboxViewModel(application: Application) : AndroidViewModel(application) {
         const val PREFS = "sms_sync"
         const val KEY_HISTORY_IMPORTED = "history_imported_v2"
         const val KEY_AUTO_SYNC = "auto_sync"
+        const val MAX_SUMMARIZE_PER_RUN = 20
     }
 }

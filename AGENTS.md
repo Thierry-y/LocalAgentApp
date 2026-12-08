@@ -95,6 +95,8 @@
 | 第一句回复报 `Can not find OpenCL library on this device` | manifest 缺 `uses-native-library` | 补两条，`required="false"` |
 | `close()` 抛 `IllegalStateException` | 关闭两次，或 `initialize` 失败后仍 close | close 后字段置 null；只在 initialize 成功后保存引用 |
 | `getBenchmarkInfo()` 抛 `Benchmark is not enabled` / UI 没有 tok/s | `ExperimentalFlags.enableBenchmark` 默认 false，且必须初始化前设置 | `ExperimentalFlags.enableBenchmark = true` 放在 `Engine(...)` 之前 |
+| `response_format cannot be used...` | `ConversationConfig.enableResponseFormat` 默认 false | 用 `ResponseFormat` 时把 `enableResponseFormat = true` |
+| 摘要 JSON 解析失败率高 | 小模型/后端 LLGuidance 约束不稳定 | 约束解码失败时回退到普通文本 JSON + `SummaryResponseParser`，单条重试 |
 | lint 报 `PermissionImpliesUnsupportedChromeOsHardware` | 声明了短信权限但没声明电话硬件特性 | manifest 加 `<uses-feature android:name="android.hardware.telephony" android:required="false"/>` |
 | 同一条短信导入两次 | 旧版 `SMS_RECEIVED` 与 provider 同步双写，时间戳差几秒导致 `raw_hash` 不同 | 已移除实时监听；DB v2 迁移清理广播副本和重复 `external_id`，未来只用 provider 按需拉取 |
 | 开屏卡死 / ANR | `Engine.initialize()` 在主线程 | 后台协程 + 单线程 executor |
@@ -223,7 +225,7 @@ git push origin main --tags
 | 均衡 | Gemma3-1B-IT | ~1005 MB | litert-community/Gemma3-1B-IT（需接受 license） |
 | 高质量 | `gemma-4-E2B-it.litertlm` | ~2583 MB | litert-community/gemma-4-E2B-it-litert-lm（需接受 license） |
 
-M0 用 Qwen3-0.6B 只验证链路；M2 摘要质量验收前换 Gemma3-1B-IT 或 Gemma4-E2B。换模型不需要改推理代码，导入后在探针页切换即可。
+M0 用 Qwen3-0.6B 只验证链路；M2 摘要质量验收前换 Gemma3-1B-IT 或 Gemma4-E2B。换模型不需要改推理代码，导入后在探针页切换即可。摘要缓存在 `summaries` 表，换模型后点「清除摘要」再重新生成。
 
 **API 不确定时的自查**（比翻文档快，且是当前安装版本的事实）：
 

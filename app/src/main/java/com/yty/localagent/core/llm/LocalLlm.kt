@@ -12,11 +12,13 @@ import com.google.ai.edge.litertlm.Engine
 import com.google.ai.edge.litertlm.EngineConfig
 import com.google.ai.edge.litertlm.ExperimentalApi
 import com.google.ai.edge.litertlm.ExperimentalFlags
+import com.google.ai.edge.litertlm.ResponseFormat
 import com.google.ai.edge.litertlm.SamplerConfig
 import com.google.ai.edge.litertlm.ThinkingConfig
 import java.io.File
 import java.util.concurrent.Executors
 import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -93,6 +95,9 @@ class LocalLlm(context: Context) {
             Log.i(TAG, "model ready in ${SystemClock.elapsedRealtime() - startedAt} ms on $readyBackend")
             _state.value = LlmState.Ready(model.name, readyBackend, fallbackReason)
         } catch (e: CancellationException) {
+            // 取消可能发生在 initialize 返回之后、状态落盘之前；不要留下 Loading 或半初始化的 Engine。
+            withContext(NonCancellable + dispatcher) { closeEngineQuietly() }
+            _state.value = LlmState.Idle
             throw e
         } catch (e: Throwable) {
             Log.w(TAG, "model load failed", e)
@@ -137,6 +142,68 @@ class LocalLlm(context: Context) {
             }
 
             GenerationResult(cancelled = cancelled, stats = stats)
+        }
+    }
+
+    /**
+     * 一次性结构化输出：用 LLGuidance 约束 JSON schema，返回完整文本。
+     * 阻塞调用放在单线程 dispatcher 上；M2 的批量摘要按 batch 串行执行。
+     */
+    suspend fun generateStructured(
+        systemPrompt: String,
+        prompt: String,
+        schema: Map<String, Any?>,
+        maxOutputTokens: Int = 1024,
+    ): String = sendBlocking(
+        systemPrompt = systemPrompt,
+        prompt = prompt,
+        responseFormat = ResponseFormat.json(schema),
+        maxOutputTokens = maxOutputTokens,
+    )
+
+    /**
+     * 不启用约束解码的 JSON 文本兜底。部分后端/模型组合上 LLGuidance 可能初始化失败，
+     * 这时仍可以用提示词要求模型输出 JSON，再由 SummaryResponseParser 解析。
+     */
+    suspend fun generateJsonText(
+        systemPrompt: String,
+        prompt: String,
+        maxOutputTokens: Int = 1024,
+    ): String = sendBlocking(
+        systemPrompt = systemPrompt,
+        prompt = prompt,
+        responseFormat = null,
+        maxOutputTokens = maxOutputTokens,
+    )
+
+    private suspend fun sendBlocking(
+        systemPrompt: String,
+        prompt: String,
+        responseFormat: ResponseFormat?,
+        maxOutputTokens: Int,
+    ): String = gate.withLock {
+        val currentEngine = engine ?: error("Model is not loaded")
+        withContext(dispatcher) {
+            val conversation = currentEngine.createConversation(
+                ConversationConfig(
+                    systemInstruction = Contents.of(systemPrompt),
+                    samplerConfig = SamplerConfig(topK = 40, topP = 0.95, temperature = 0.2),
+                    maxOutputToken = maxOutputTokens,
+                    enableResponseFormat = responseFormat != null,
+                    thinkingConfig = ThinkingConfig(enableThinking = false),
+                ),
+            )
+            try {
+                val response = conversation.sendMessage(
+                    prompt,
+                    responseFormat = responseFormat,
+                )
+                response.contents.contents
+                    .filterIsInstance<Content.Text>()
+                    .joinToString(separator = "") { it.text }
+            } finally {
+                closeConversation(conversation)
+            }
         }
     }
 

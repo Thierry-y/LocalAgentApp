@@ -109,4 +109,34 @@
     <string name="inbox_sync_mode">Recent 7 days are refreshed when the inbox opens; no background listening.</string>
     <string name="inbox_count_breakdown">Inbox %1$d · Sent %2$d</string>
     <string name="inbox_sent_note">Only the system SMS store is read; RCS/rich messages are not available.</string>
+
+    <string name="summary_section_title">AI summaries</string>
+    <string name="summary_pending">%1$d pending</string>
+    <string name="summary_action_body">Structured summaries for inbox messages. Up to 20 per run; the selected model loads automatically when needed.</string>
+    <string name="summary_generate">Generate summaries</string>
+    <string name="summary_cancel">Cancel</string>
+    <string name="summary_progress">Summarizing %1$d / %2$d…</string>
+    <string name="summary_loading_model">Loading the selected model…</string>
+    <string name="summary_done">Summaries done: %1$d succeeded, %2$d failed.</string>
+    <string name="summary_cancelled">Summarization cancelled.</string>
+    <string name="summary_cancelling">Stopping after the current batch…</string>
+    <string name="summary_none_pending">No inbox messages need a summary.</string>
+    <string name="summary_no_model">Import and select a model in the Model probe first.</string>
+    <string name="summary_model_failed">Model load failed: %1$s</string>
+    <string name="summary_failed">Summarization failed.</string>
+    <string name="summary_all_done">All inbox messages are summarized.</string>
+    <string name="summary_deadline">Deadline: %1$s</string>
+    <string name="summary_suggested_reply">Suggested reply: %1$s</string>
+    <string name="summary_action_required">Reply needed</string>
+    <string name="summary_category_work">Work</string>
+    <string name="summary_category_personal">Personal</string>
+    <string name="summary_category_marketing">Marketing</string>
+    <string name="summary_category_verification">Verification</string>
+    <string name="summary_category_spam">Spam</string>
+    <string name="summary_category_other">Other</string>
+    <string name="summary_urgency_low">Low</string>
+    <string name="summary_urgency_medium">Medium</string>
+    <string name="summary_urgency_high">High</string>
+    <string name="summary_clear">Clear summaries</string>
+    <string name="summary_cleared">Cached summaries cleared.</string>
 </resources>

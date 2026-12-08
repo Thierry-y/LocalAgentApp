@@ -30,6 +30,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -53,6 +54,9 @@ import com.yty.localagent.data.db.MessageEntity
 import com.yty.localagent.data.sms.RomHint
 import com.yty.localagent.data.sms.SmsPermissions
 import com.yty.localagent.data.sms.SmsReadProbe
+import com.yty.localagent.domain.summary.MessageSummary
+import com.yty.localagent.domain.summary.SummaryCategory
+import com.yty.localagent.domain.summary.SummaryUrgency
 import java.text.DateFormat
 import java.util.Date
 
@@ -125,6 +129,9 @@ fun InboxScreen(
                 onImportHistory = viewModel::importHistory,
                 onClear = { showClearDialog = true },
                 onDismissMessage = viewModel::dismissMessage,
+                onSummarize = viewModel::summarizePending,
+                onCancelSummary = viewModel::cancelSummarizing,
+                onClearSummaries = viewModel::clearSummaries,
             )
         }
     }
@@ -348,6 +355,9 @@ private fun InboxContent(
     onImportHistory: () -> Unit,
     onClear: () -> Unit,
     onDismissMessage: () -> Unit,
+    onSummarize: () -> Unit,
+    onCancelSummary: () -> Unit,
+    onClearSummaries: () -> Unit,
 ) {
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -375,6 +385,15 @@ private fun InboxContent(
             )
         }
 
+        item(key = "summary-action") {
+            SummaryActionCard(
+                state = state,
+                onSummarize = onSummarize,
+                onCancel = onCancelSummary,
+                onClear = onClearSummaries,
+            )
+        }
+
         if (state.messages.isEmpty() && !state.importing) {
             item(key = "empty") {
                 EmptyCard(onImportHistory)
@@ -382,7 +401,7 @@ private fun InboxContent(
         }
 
         items(state.messages, key = { it.id }) { message ->
-            MessageCard(message)
+            MessageCard(message, state.summaries[message.id])
         }
 
         item(key = "privacy") {
@@ -451,7 +470,7 @@ private fun StatusCard(
             }
             TextButton(
                 onClick = onClear,
-                enabled = !state.importing && state.totalCount > 0,
+                enabled = !state.importing && !state.summarizing && state.totalCount > 0,
             ) {
                 Text(
                     text = stringResource(R.string.inbox_clear),
@@ -514,7 +533,7 @@ private fun EmptyCard(onImportHistory: () -> Unit) {
 }
 
 @Composable
-private fun MessageCard(message: MessageEntity) {
+private fun MessageCard(message: MessageEntity, summary: MessageSummary?) {
     val isSent = message.type == Telephony.Sms.MESSAGE_TYPE_SENT
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(
@@ -560,12 +579,199 @@ private fun MessageCard(message: MessageEntity) {
                 Text(
                     text = message.body,
                     style = MaterialTheme.typography.bodyMedium,
-                    maxLines = 8,
+                    maxLines = if (summary == null) 8 else 4,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
+            if (summary != null) {
+                SummarySection(summary)
+            }
         }
     }
+}
+
+@Composable
+private fun SummarySection(summary: MessageSummary) {
+    HorizontalDivider()
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        SummaryBadge(
+            text = categoryLabel(summary.category),
+            container = categoryColor(summary.category),
+        )
+        SummaryBadge(
+            text = urgencyLabel(summary.urgency),
+            container = urgencyColor(summary.urgency),
+        )
+        if (summary.actionRequired) {
+            SummaryBadge(
+                text = stringResource(R.string.summary_action_required),
+                container = MaterialTheme.colorScheme.primaryContainer,
+            )
+        }
+    }
+    Text(
+        text = summary.summary,
+        style = MaterialTheme.typography.titleSmall,
+    )
+    summary.keyPoints.take(3).forEach { point ->
+        Text(
+            text = "• $point",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+    summary.deadline?.let { deadline ->
+        Text(
+            text = stringResource(R.string.summary_deadline, formatTimestamp(deadline)),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.error,
+        )
+    }
+    if (summary.suggestedReply.isNotBlank()) {
+        Text(
+            text = stringResource(R.string.summary_suggested_reply, summary.suggestedReply),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.primary,
+        )
+    }
+}
+
+@Composable
+private fun SummaryActionCard(
+    state: InboxUiState,
+    onSummarize: () -> Unit,
+    onCancel: () -> Unit,
+    onClear: () -> Unit,
+) {
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stringResource(R.string.summary_section_title),
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    text = stringResource(R.string.summary_pending, state.pendingSummaryCount),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Text(
+                text = stringResource(R.string.summary_action_body),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (state.summarizing) {
+                if (state.summaryTotal > 0) {
+                    LinearProgressIndicator(
+                        progress = {
+                            (state.summaryProcessed.toFloat() / state.summaryTotal).coerceIn(0f, 1f)
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Text(
+                        text = stringResource(
+                            R.string.summary_progress,
+                            state.summaryProcessed,
+                            state.summaryTotal,
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                } else {
+                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                }
+                if (state.llm is com.yty.localagent.core.llm.LlmState.Loading) {
+                    Text(
+                        text = stringResource(R.string.summary_loading_model),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+                OutlinedButton(onClick = onCancel) {
+                    Text(stringResource(R.string.summary_cancel))
+                }
+            } else {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = onSummarize,
+                        enabled = state.pendingSummaryCount > 0 && !state.importing,
+                    ) {
+                        Text(stringResource(R.string.summary_generate))
+                    }
+                    if (state.summaries.isNotEmpty()) {
+                        TextButton(onClick = onClear) {
+                            Text(stringResource(R.string.summary_clear))
+                        }
+                    }
+                }
+                if (state.pendingSummaryCount == 0 && state.inboxCount > 0) {
+                    Text(
+                        text = stringResource(R.string.summary_all_done),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SummaryBadge(text: String, container: androidx.compose.ui.graphics.Color) {
+    Surface(
+        color = container,
+        shape = MaterialTheme.shapes.small,
+    ) {
+        Text(
+            text = text,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+            style = MaterialTheme.typography.labelSmall,
+        )
+    }
+}
+
+@Composable
+private fun categoryLabel(category: SummaryCategory): String = stringResource(
+    when (category) {
+        SummaryCategory.WORK -> R.string.summary_category_work
+        SummaryCategory.PERSONAL -> R.string.summary_category_personal
+        SummaryCategory.MARKETING -> R.string.summary_category_marketing
+        SummaryCategory.VERIFICATION -> R.string.summary_category_verification
+        SummaryCategory.SPAM -> R.string.summary_category_spam
+        SummaryCategory.OTHER -> R.string.summary_category_other
+    },
+)
+
+@Composable
+private fun urgencyLabel(urgency: SummaryUrgency): String = stringResource(
+    when (urgency) {
+        SummaryUrgency.LOW -> R.string.summary_urgency_low
+        SummaryUrgency.MEDIUM -> R.string.summary_urgency_medium
+        SummaryUrgency.HIGH -> R.string.summary_urgency_high
+    },
+)
+
+@Composable
+private fun categoryColor(category: SummaryCategory) = when (category) {
+    SummaryCategory.WORK -> MaterialTheme.colorScheme.primaryContainer
+    SummaryCategory.PERSONAL -> MaterialTheme.colorScheme.secondaryContainer
+    SummaryCategory.VERIFICATION -> MaterialTheme.colorScheme.tertiaryContainer
+    SummaryCategory.SPAM -> MaterialTheme.colorScheme.errorContainer
+    SummaryCategory.MARKETING -> MaterialTheme.colorScheme.surfaceVariant
+    SummaryCategory.OTHER -> MaterialTheme.colorScheme.surfaceVariant
+}
+
+@Composable
+private fun urgencyColor(urgency: SummaryUrgency) = when (urgency) {
+    SummaryUrgency.HIGH -> MaterialTheme.colorScheme.errorContainer
+    SummaryUrgency.MEDIUM -> MaterialTheme.colorScheme.tertiaryContainer
+    SummaryUrgency.LOW -> MaterialTheme.colorScheme.surfaceVariant
 }
 
 @Composable

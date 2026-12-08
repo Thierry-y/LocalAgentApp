@@ -1,6 +1,6 @@
 # LocalAgent 实现计划：LiteRT-LM 本地「邮件/短信摘要 + 自动回复」助理
 
-> 状态：M1 真机反馈后调整（按需拉取、不启用后台实时监听、补已发送短信），待复测；M0 已通过 Redmi K70 Pro 验收
+> 状态：M1 已按真机反馈调整；M2 代码与构建完成，待真机质量验收（建议先换 Gemma3-1B / Gemma4-E2B）
 > 目标平台：Android，纯端侧推理（LiteRT-LM），不依赖云端 LLM
 > 相关文档：[LiteRT-LM Overview](https://developers.google.com/edge/litert-lm/overview) · [Android Kotlin 指南](https://developers.google.com/edge/litert-lm/android) · [litert-community 模型](https://huggingface.co/litert-community)
 
@@ -212,8 +212,19 @@ interface LocalLlm {
 要点：
 - **批量摊薄成本**：一次请求打包 5–10 条短消息（总 token 控制在 ~1200 内），返回 JSON 数组，单条开销下降一个量级。
 - **长邮件线程**：先分块摘要（map），再合成（reduce）；`maxNumTokens` 用 4096–8192，随内存档位调整。
-- **缓存命中**：`messages.rawHash` 去重，同一条消息不重复推理。
+- **缓存命中**：`messages.rawHash` 去重，同一条消息不重复推理；摘要写在 `summaries` 表，同一条短信第二次不调模型。
 - **温度 0.2–0.3**，`topK=40, topP=0.95`；分类/VIP 判定可先跑规则（验证码正则、营销关键词），模型只处理灰区。
+
+**M2 实现落点**：
+
+- 约束解码：`ConversationConfig(enableResponseFormat = true)` + `ResponseFormat.json(schema)`；
+  schema 是 `{"summaries":[{index,summary,key_points,action_required,deadline,category,urgency,suggested_reply}]}`。
+  万一当前后端/模型不支持 LLGuidance，自动回退到普通文本模式 + 提示词要求 JSON，再由 `SummaryResponseParser` 解析。
+- 批量：最多 6 条 / 1600 字符一批；一次点击最多处理 20 条未摘要的收件短信，按 batch 串行。
+- 规则预筛：验证码（正则提取）、强营销（「退订」+ promo）、明显垃圾短信直接生成摘要，不占模型调用。
+- `deadline` 必须是可解析的 ISO-8601，且原文里要有日期/时间/相对时间线索，否则置空，避免小模型脑补。
+- 解析失败时对批内缺失的条目单条重试一次；仍失败则计入失败数，不写脏摘要。
+- sent 消息只作为上下文展示，M2 不生成摘要。
 
 ### 5.2 回复生成：约束「不编造」
 
@@ -248,7 +259,8 @@ System prompt 三条硬约束：
 messages(id TEXT PK, source TEXT, thread_id TEXT, sender TEXT, body TEXT,
          received_at INTEGER, raw_hash TEXT UNIQUE, handled INTEGER)
 summaries(message_id TEXT PK, summary TEXT, key_points TEXT, action_required INTEGER,
-          deadline INTEGER, category TEXT, urgency TEXT, model TEXT, created_at INTEGER)
+          deadline INTEGER, category TEXT, urgency TEXT, suggested_reply TEXT,
+          model TEXT, created_at INTEGER)
 drafts(id TEXT PK, thread_id TEXT, tone TEXT, text TEXT, state TEXT, created_at INTEGER)
 send_log(thread_id TEXT, draft_hash TEXT, sent_at INTEGER)   -- 防重复回复/死循环
 ```
@@ -257,7 +269,8 @@ M1 实现额外加了 `type`（provider 的收件箱/已发送类型）、`read`
 三列；`raw_hash = sha256(address + "\0" + body + "\0" + date)` 唯一索引去重，`id = "sms:" + raw_hash`。
 
 DB v2 迁移只清数据不改表结构：删除有 provider 对应行的旧广播副本，以及同一 `external_id` 的重复行，
-用于修复 v1 实时监听时期已经产生的双入库。
+用于修复 v1 实时监听时期已经产生的双入库。DB v3 新增 `summaries` 表（外键 CASCADE），
+`message_id` 来自 raw_hash，同一条短信不重复推理。
 
 ### 5.5 短信采集：全量 `READ_SMS`（已定）
 
@@ -368,7 +381,7 @@ M1 只声明/请求 `READ_SMS`；`SEND_SMS` 到 M3 发回复时再加，`RECEIVE
 |---|---|---|---|
 | **M0 探针（已完成）** | 升 Kotlin 2.4.21、加依赖/manifest、模型导入与 SHA-256 校验、`Engine` 加载、一条流式输出 | 真机（一台 GPU、一台 CPU-only）能输出中文且 `BenchmarkInfo` 有 tokens/s | 0.5–1 d |
 | **M1 采集（调整后待复测）** | `READ_SMS` 权限向导（请求为主，受限设置/ROM 开关做排查）+ 首次导入 + 按需补拉 + 已发送/收件箱列表 + Room | 真机拿到历史短信（含已发送）；手动同步能拉到新短信；拒绝时向导能指到具体一步 | 3–4 d |
-| **M2 摘要** | 结构化摘要、批量、缓存、Inbox 卡片（分类/紧急度/待回复） | 20 条真实样本 summary 可读率 ≥ 90%，JSON 解析失败率 < 5% | 2 d |
+| **M2 摘要（代码完成，待真机）** | 结构化摘要、批量、缓存、规则预筛、Inbox 摘要卡片（分类/紧急度/待回复/建议回复） | 20 条真实样本 summary 可读率 ≥ 90%，JSON 解析失败率 < 5% | 2 d |
 | **M3 短信回复** | 三种语气草稿、编辑、`SmsManager` 发送 + 回执状态、确认流程 | 能对短信完成一次「生成→改→发」闭环，失败有明确原因 | 2–3 d |
 | **M4 Gmail** | OAuth 登录与令牌管理、未读同步与 MIME 解析、回复、**新邮件起草 + 收件人解析 + 发送** | 说「给张伟写封邮件说周四会议改周五」能走完 候选确认→草稿→发送；token 过期能自动引导重登 | 3–4 d |
 | **M5 Agent** | 工具循环、批量处理未读、规则预筛（验证码/垃圾）、设置页（模型/后端/自动发送开关） | 「帮我处理今天的未读」一句话跑通 | 3 d |
@@ -431,6 +444,9 @@ MVP = M0–M4（约 11–14 个工作日）；完整 Agent ≈ 19 个工作日�
   32 位 APK，能安装但加载模型时必然找不到 native 库。
 - `Conversation.getBenchmarkInfo()` 标了 `@ExperimentalApi`，需要 `@OptIn`；`getTokenCount()` 和
   `ModelInfo.maxContextTokens()` 是函数，不是 Kotlin 属性，别按属性写。
+- 结构化输出必须给 `ConversationConfig.enableResponseFormat = true`，否则 `sendMessage(..., responseFormat=...)`
+  会直接抛 `response_format cannot be used unless enableResponseFormat=True`。`ResponseFormat.json(Map)` 会先校验
+  JSON schema 字符串；LLGuidance 初始化失败时要有普通文本 JSON 兜底。
 - 只 opt-in 不够：必须在 **Engine 初始化前** 设置 `ExperimentalFlags.enableBenchmark = true`，
   否则 `getBenchmarkInfo()` 会抛 `Benchmark is not enabled. Please make sure the BenchmarkParams is set
   in the EngineSettings.`，UI 上就不会出现 tokens/s。
