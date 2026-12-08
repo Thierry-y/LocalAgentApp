@@ -1,0 +1,78 @@
+package com.yty.localagent.domain.reply
+
+import android.provider.Telephony
+import com.yty.localagent.data.db.MessageEntity
+import com.yty.localagent.domain.summary.ConversationThread
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+class ReplyPromptBuilder {
+
+    fun systemPrompt(): String = """
+        你是 LocalAgent 的短信回复助手。只根据给定会话写一条可以直接发送的中文短信正文。
+        要求：
+        - 第一人称、口语化，像真人发短信
+        - 简短：目标不超过 80 个汉字
+        - 只复述会话里出现过的事实，不编造日期、金额、承诺、人名；不确定的信息用 [待确认]
+        - 验证码、营销、垃圾短信不要回复
+        - 不要输出引号、Markdown、解释、标题或“回复：”前缀，只输出短信正文
+    """.trimIndent()
+
+    fun generatePrompt(thread: ConversationThread, tone: ReplyTone): String = buildString {
+        appendLine(toneInstruction(tone))
+        appendLine("联系人：${thread.address.ifBlank { "对方" }}")
+        appendLine("最近对话：")
+        contextMessages(thread).forEach { message ->
+            val who = if (message.type == Telephony.Sms.MESSAGE_TYPE_SENT) "我" else "对方"
+            appendLine("- ${formatDate(message.receivedAt)} $who：${truncate(message.body, 200)}")
+        }
+        appendLine()
+        appendLine("请写一条回复最后一条对方消息的短信。")
+    }
+
+    fun revisePrompt(
+        thread: ConversationThread,
+        tone: ReplyTone,
+        currentDraft: String,
+        instruction: String,
+    ): String = buildString {
+        appendLine(toneInstruction(tone))
+        appendLine("联系人：${thread.address.ifBlank { "对方" }}")
+        appendLine("最近对话：")
+        contextMessages(thread).forEach { message ->
+            val who = if (message.type == Telephony.Sms.MESSAGE_TYPE_SENT) "我" else "对方"
+            appendLine("- ${formatDate(message.receivedAt)} $who：${truncate(message.body, 160)}")
+        }
+        appendLine()
+        appendLine("当前草稿：")
+        appendLine(currentDraft.trim())
+        appendLine()
+        appendLine("用户修改要求：")
+        appendLine(instruction.trim())
+        appendLine()
+        appendLine("请按用户要求修改草稿，保持上面的语气和事实约束。只输出修改后的短信正文，不要解释。")
+    }
+
+    private fun toneInstruction(tone: ReplyTone): String = when (tone) {
+        ReplyTone.SHORT -> "语气：极简、直接，一两句话回复，不寒暄。"
+        ReplyTone.FORMAL -> "语气：正式、礼貌、完整，适合工作或商务沟通。"
+        ReplyTone.FRIENDLY -> "语气：友好、自然、口语化，适合朋友或家人。"
+    }
+
+    private fun contextMessages(thread: ConversationThread): List<MessageEntity> {
+        val pendingIds = thread.pendingInbound.map { it.id }.toSet()
+        val pending = thread.pendingInbound.takeLast(2)
+        val context = thread.messages
+            .takeLast(8)
+            .filterNot { it.id in pendingIds }
+            .takeLast(4)
+        return context + pending
+    }
+
+    private fun truncate(body: String, max: Int): String =
+        if (body.length <= max) body else body.take(max) + "…"
+
+    private fun formatDate(timestamp: Long): String =
+        SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date(timestamp))
+}

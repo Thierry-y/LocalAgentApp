@@ -159,21 +159,35 @@ class LocalLlm(context: Context) {
         prompt = prompt,
         responseFormat = ResponseFormat.json(schema),
         maxOutputTokens = maxOutputTokens,
+        temperature = 0.2,
     )
 
     /**
      * 不启用约束解码的 JSON 文本兜底。部分后端/模型组合上 LLGuidance 可能初始化失败，
      * 这时仍可以用提示词要求模型输出 JSON，再由 SummaryResponseParser 解析。
      */
-    suspend fun generateJsonText(
+    suspend fun generateText(
         systemPrompt: String,
         prompt: String,
-        maxOutputTokens: Int = 1024,
+        maxOutputTokens: Int = 256,
+        temperature: Double = 0.3,
     ): String = sendBlocking(
         systemPrompt = systemPrompt,
         prompt = prompt,
         responseFormat = null,
         maxOutputTokens = maxOutputTokens,
+        temperature = temperature,
+    )
+
+    suspend fun generateJsonText(
+        systemPrompt: String,
+        prompt: String,
+        maxOutputTokens: Int = 1024,
+    ): String = generateText(
+        systemPrompt = systemPrompt,
+        prompt = prompt,
+        maxOutputTokens = maxOutputTokens,
+        temperature = 0.2,
     )
 
     private suspend fun sendBlocking(
@@ -181,13 +195,14 @@ class LocalLlm(context: Context) {
         prompt: String,
         responseFormat: ResponseFormat?,
         maxOutputTokens: Int,
+        temperature: Double,
     ): String = gate.withLock {
         val currentEngine = engine ?: error("Model is not loaded")
         withContext(dispatcher) {
             val conversation = currentEngine.createConversation(
                 ConversationConfig(
                     systemInstruction = Contents.of(systemPrompt),
-                    samplerConfig = SamplerConfig(topK = 40, topP = 0.95, temperature = 0.2),
+                    samplerConfig = SamplerConfig(topK = 40, topP = 0.95, temperature = temperature),
                     maxOutputToken = maxOutputTokens,
                     enableResponseFormat = responseFormat != null,
                     thinkingConfig = ThinkingConfig(enableThinking = false),

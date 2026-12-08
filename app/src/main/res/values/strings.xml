@@ -84,13 +84,12 @@
     <string name="inbox_cancel">Cancel</string>
 
     <string name="perm_intro">LocalAgent reads the system SMS store to show the inbox. M1 does not run background SMS listening.</string>
-    <string name="perm_scope_note">M1 only requests READ_SMS; SEND_SMS will be requested in M3 when replying is implemented.</string>
+    <string name="perm_scope_note">READ_SMS is needed to read SMS history; SEND_SMS is needed only when you send a reply.</string>
     <string name="perm_step1_title">Step 1: Request SMS read access</string>
     <string name="perm_step1_body">Tap the button below and choose Allow on the system dialog. Most devices show it directly; if it is denied, use the troubleshooting card below.</string>
     <string name="perm_open_app_info">Open App info</string>
     <string name="perm_request">Request SMS permissions</string>
     <string name="perm_recheck">Recheck permissions</string>
-    <string name="perm_ready">SMS read access is ready.</string>
     <string name="perm_read">Read SMS (READ_SMS)</string>
     <string name="perm_m1_required">Required for M1</string>
     <string name="perm_granted">Granted</string>
@@ -145,4 +144,53 @@
     <string name="summary_cleared">Cached summaries cleared.</string>
     <string name="thread_me_prefix">Me:</string>
     <string name="thread_no_reply_needed">No reply needed</string>
+
+    <string name="perm_send">Send SMS (SEND_SMS, M3)</string>
+    <string name="perm_m3_required">Needed to send replies in M3</string>
+    <string name="perm_ready_all">Read and send SMS permissions are ready.</string>
+    <string name="perm_read_ready_send_missing">Read access is ready; send permission is not granted yet.</string>
+
+    <string name="sms_error_no_service">No cellular service; SMS not sent.</string>
+    <string name="sms_error_radio_off">Radio is off; SMS not sent.</string>
+    <string name="sms_error_null_pdu">Invalid SMS content.</string>
+    <string name="sms_error_generic">SMS send failed.</string>
+    <string name="sms_error_code">SMS send failed (code %1$d).</string>
+
+    <string name="reply_title">Reply</string>
+    <string name="reply_latest_inbound">Last message from them: %1$s</string>
+    <string name="reply_tone">Tone</string>
+    <string name="reply_tone_short">Short</string>
+    <string name="reply_tone_formal">Formal</string>
+    <string name="reply_tone_friendly">Friendly</string>
+    <string name="reply_draft_label">Reply draft</string>
+    <string name="reply_generate">Generate draft</string>
+    <string name="reply_regenerate">Regenerate</string>
+    <string name="reply_generating">Generating…</string>
+    <string name="reply_revise_label">Ask the model to revise</string>
+    <string name="reply_revise_hint">e.g. say I cannot make it / make it more polite / mention Friday</string>
+    <string name="reply_revise_action">Revise draft</string>
+    <string name="reply_revising">Revising…</string>
+    <string name="reply_send">Send SMS</string>
+    <string name="reply_sending">Sending…</string>
+    <string name="reply_sent">Sent</string>
+    <string name="reply_send_failed">Send failed: %1$s</string>
+    <string name="reply_confirm_title">Send this SMS?</string>
+    <string name="reply_confirm_body">To: %1$s
+
+%2$s</string>
+    <string name="reply_confirm_send">Send</string>
+    <string name="reply_cancel">Cancel</string>
+    <string name="reply_need_send_permission">Sending SMS needs the SEND_SMS permission.</string>
+    <string name="reply_request_permission">Request SMS permissions</string>
+    <string name="reply_no_model">Import and select a model in the Model probe first.</string>
+    <string name="reply_model_failed">Model load failed: %1$s</string>
+    <string name="reply_generate_failed">Could not generate a draft. %1$s</string>
+    <string name="reply_revise_failed">Could not revise the draft. %1$s</string>
+    <string name="reply_empty_instruction">Enter what you want changed first.</string>
+    <string name="reply_empty_draft">Write or generate a draft first.</string>
+    <string name="reply_send_no_permission">Grant SEND_SMS before sending.</string>
+    <string name="reply_send_submitted">SMS submitted; waiting for the send receipt.</string>
+    <string name="reply_dismiss">Dismiss</string>
+    <string name="reply_loading">Loading conversation…</string>
+    <string name="reply_thread">Reply</string>
 </resources>

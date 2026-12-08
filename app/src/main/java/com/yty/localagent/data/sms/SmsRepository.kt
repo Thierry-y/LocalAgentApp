@@ -21,6 +21,8 @@ class SmsRepository(
 
     /** 列表只取最近一批，避免 2000 条全部进 Compose；总条数另走 observeCount。 */
     val recentMessages: Flow<List<MessageEntity>> = dao.observeRecent(LIST_LIMIT)
+    fun observeThread(threadId: String): Flow<List<MessageEntity>> = dao.observeThread(threadId)
+
     val totalCount: Flow<Int> = dao.observeCount()
     val inboxCount: Flow<Int> = dao.observeCountByType(Telephony.Sms.MESSAGE_TYPE_INBOX)
     val sentCount: Flow<Int> = dao.observeCountByType(Telephony.Sms.MESSAGE_TYPE_SENT)

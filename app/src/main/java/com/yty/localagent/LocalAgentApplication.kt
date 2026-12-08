@@ -5,9 +5,12 @@ import android.content.Context
 import com.yty.localagent.core.llm.LocalLlm
 import com.yty.localagent.core.llm.ModelStore
 import com.yty.localagent.data.db.AppDatabase
+import com.yty.localagent.data.db.SendLogRepository
 import com.yty.localagent.data.db.ThreadSummaryRepository
 import com.yty.localagent.data.sms.SmsReader
 import com.yty.localagent.data.sms.SmsRepository
+import com.yty.localagent.data.sms.SmsSender
+import com.yty.localagent.domain.reply.DraftReplyUseCase
 import com.yty.localagent.domain.summary.SummarizeUseCase
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -31,6 +34,9 @@ class AppContainer(context: Context) {
     val smsRepository = SmsRepository(database.messageDao(), smsReader)
     val threadSummaryRepository = ThreadSummaryRepository(database.threadSummaryDao())
     val summarizeUseCase = SummarizeUseCase(localLlm, threadSummaryRepository)
+    val sendLogRepository = SendLogRepository(database.sendLogDao())
+    val smsSender = SmsSender(context, sendLogRepository)
+    val draftReplyUseCase = DraftReplyUseCase(localLlm)
 }
 
 class LocalAgentApplication : Application() {

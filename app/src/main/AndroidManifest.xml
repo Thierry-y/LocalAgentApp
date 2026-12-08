@@ -27,8 +27,9 @@
         android:name="android.hardware.telephony"
         android:required="false" />
 
-    <!-- M1 只读短信；发送短信权限到 M3 再请求，实时广播监听暂不启用。 -->
+    <!-- M1 读历史；M3 发回复。实时广播监听暂不启用。 -->
     <uses-permission android:name="android.permission.READ_SMS" />
+    <uses-permission android:name="android.permission.SEND_SMS" />
 
     <application
         android:name=".LocalAgentApplication"
@@ -51,6 +52,10 @@
         <uses-native-library
             android:name="libOpenCL.so"
             android:required="false" />
+
+        <receiver
+            android:name=".data.sms.SmsStatusReceiver"
+            android:exported="false" />
 
         <activity
             android:name=".MainActivity"

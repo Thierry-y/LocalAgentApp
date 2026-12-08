@@ -16,6 +16,9 @@ interface MessageDao {
     @Query("SELECT * FROM messages ORDER BY received_at DESC LIMIT :limit")
     fun observeRecent(limit: Int): Flow<List<MessageEntity>>
 
+    @Query("SELECT * FROM messages WHERE thread_id = :threadId ORDER BY received_at ASC")
+    fun observeThread(threadId: String): Flow<List<MessageEntity>>
+
     @Query("SELECT COUNT(*) FROM messages")
     fun observeCount(): Flow<Int>
 

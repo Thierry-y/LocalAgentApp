@@ -64,6 +64,7 @@ import java.util.Date
 @Composable
 fun InboxScreen(
     onOpenProbe: () -> Unit,
+    onOpenReply: (String) -> Unit,
     viewModel: InboxViewModel = viewModel(),
 ) {
     val state by viewModel.ui.collectAsStateWithLifecycle()
@@ -132,6 +133,7 @@ fun InboxScreen(
                 onSummarize = viewModel::summarizePending,
                 onCancelSummary = viewModel::cancelSummarizing,
                 onClearSummaries = viewModel::clearSummaries,
+                onOpenReply = onOpenReply,
             )
         }
     }
@@ -202,10 +204,15 @@ private fun PermissionWizard(
                 granted = state.permissions.readSms,
                 note = stringResource(R.string.perm_m1_required),
             )
+            PermissionRow(
+                label = stringResource(R.string.perm_send),
+                granted = state.permissions.sendSms,
+                note = stringResource(R.string.perm_m3_required),
+            )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(
                     onClick = onRequest,
-                    enabled = !state.permissions.readSms,
+                    enabled = !(state.permissions.readSms && state.permissions.sendSms),
                 ) {
                     Text(stringResource(R.string.perm_request))
                 }
@@ -213,10 +220,16 @@ private fun PermissionWizard(
                     Text(stringResource(R.string.perm_recheck))
                 }
             }
-            if (state.permissions.canReadHistory) {
+            if (state.permissions.readSms && state.permissions.sendSms) {
                 Text(
-                    text = stringResource(R.string.perm_ready),
+                    text = stringResource(R.string.perm_ready_all),
                     color = MaterialTheme.colorScheme.primary,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            } else if (state.permissions.readSms) {
+                Text(
+                    text = stringResource(R.string.perm_read_ready_send_missing),
+                    color = MaterialTheme.colorScheme.tertiary,
                     style = MaterialTheme.typography.bodySmall,
                 )
             }
@@ -358,6 +371,7 @@ private fun InboxContent(
     onSummarize: () -> Unit,
     onCancelSummary: () -> Unit,
     onClearSummaries: () -> Unit,
+    onOpenReply: (String) -> Unit,
 ) {
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -401,7 +415,7 @@ private fun InboxContent(
         }
 
         items(state.threads, key = { it.threadId }) { thread ->
-            ThreadCard(thread)
+            ThreadCard(thread, onReply = { onOpenReply(thread.threadId) })
         }
 
         item(key = "privacy") {
@@ -538,7 +552,7 @@ private fun EmptyCard(onImportHistory: () -> Unit) {
 }
 
 @Composable
-private fun ThreadCard(thread: ConversationThread) {
+private fun ThreadCard(thread: ConversationThread, onReply: () -> Unit) {
     val latest = thread.latestMessage
     val isSent = latest.type == Telephony.Sms.MESSAGE_TYPE_SENT
     val unread = thread.pendingInbound.any { !it.read }
@@ -578,7 +592,13 @@ private fun ThreadCard(thread: ConversationThread) {
                 )
             }
 
-            val noReplyNeeded = thread.summaryVisible && summary?.actionRequired == false
+            val noReplyNeeded = thread.summaryVisible &&
+                summary?.actionRequired == false &&
+                summary.category in setOf(
+                    SummaryCategory.VERIFICATION,
+                    SummaryCategory.MARKETING,
+                    SummaryCategory.SPAM,
+                )
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 SummaryBadge(
                     text = stringResource(
@@ -613,13 +633,16 @@ private fun ThreadCard(thread: ConversationThread) {
                 }
             }
 
+            val localReply = thread.lastLocalReplyBody
+            val displayBody = when {
+                !thread.needsReply && !localReply.isNullOrBlank() ->
+                    stringResource(R.string.thread_me_prefix) + " " + localReply
+                isSent -> stringResource(R.string.thread_me_prefix) + " " + latest.body
+                else -> latest.body
+            }
             SelectionContainer {
                 Text(
-                    text = if (isSent) {
-                        stringResource(R.string.thread_me_prefix) + " " + latest.body
-                    } else {
-                        latest.body
-                    },
+                    text = displayBody,
                     style = MaterialTheme.typography.bodyMedium,
                     maxLines = if (thread.summaryVisible) 3 else 6,
                     overflow = TextOverflow.Ellipsis,
@@ -640,6 +663,17 @@ private fun ThreadCard(thread: ConversationThread) {
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+            }
+
+            if (thread.needsReply && !noReplyNeeded) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                ) {
+                    OutlinedButton(onClick = onReply) {
+                        Text(stringResource(R.string.reply_thread))
+                    }
+                }
             }
         }
     }

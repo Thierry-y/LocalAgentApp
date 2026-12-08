@@ -84,13 +84,12 @@
     <string name="inbox_cancel">取消</string>
 
     <string name="perm_intro">LocalAgent 读取系统短信库来展示收件箱；M1 不做后台实时监听。</string>
-    <string name="perm_scope_note">M1 只请求 READ_SMS；SEND_SMS 到 M3 发回复时再请求。</string>
+    <string name="perm_scope_note">读取历史需要 READ_SMS；发送回复时才需要 SEND_SMS。</string>
     <string name="perm_step1_title">第 1 步：请求读取短信权限</string>
     <string name="perm_step1_body">点下面的按钮，在系统弹窗里选择「允许」。大多数设备会直接弹出；如果被拒绝，再看下面的排查提示。</string>
     <string name="perm_open_app_info">打开应用信息</string>
     <string name="perm_request">请求短信权限</string>
     <string name="perm_recheck">重新检查权限</string>
-    <string name="perm_ready">读取短信权限已就绪。</string>
     <string name="perm_read">读取短信（READ_SMS）</string>
     <string name="perm_m1_required">M1 必需</string>
     <string name="perm_granted">已授予</string>
@@ -145,4 +144,53 @@
     <string name="summary_cleared">摘要缓存已清除。</string>
     <string name="thread_me_prefix">我：</string>
     <string name="thread_no_reply_needed">无需回复</string>
+
+    <string name="perm_send">发送短信（SEND_SMS，M3 用）</string>
+    <string name="perm_m3_required">M3 发送回复时需要</string>
+    <string name="perm_ready_all">读取和发送短信权限都已就绪。</string>
+    <string name="perm_read_ready_send_missing">读取权限已就绪；发送权限还没授予。</string>
+
+    <string name="sms_error_no_service">没有蜂窝服务，短信未发出。</string>
+    <string name="sms_error_radio_off">无线电已关闭，短信未发出。</string>
+    <string name="sms_error_null_pdu">短信内容无效。</string>
+    <string name="sms_error_generic">短信发送失败。</string>
+    <string name="sms_error_code">短信发送失败（错误码 %1$d）。</string>
+
+    <string name="reply_title">回复</string>
+    <string name="reply_latest_inbound">对方最后一条：%1$s</string>
+    <string name="reply_tone">语气</string>
+    <string name="reply_tone_short">简短</string>
+    <string name="reply_tone_formal">正式</string>
+    <string name="reply_tone_friendly">友好</string>
+    <string name="reply_draft_label">回复草稿</string>
+    <string name="reply_generate">生成草稿</string>
+    <string name="reply_regenerate">重新生成</string>
+    <string name="reply_generating">正在生成…</string>
+    <string name="reply_revise_label">让模型修改</string>
+    <string name="reply_revise_hint">例如：说我去不了 / 更客气一点 / 加上周五</string>
+    <string name="reply_revise_action">按这个要求修改</string>
+    <string name="reply_revising">正在修改…</string>
+    <string name="reply_send">发送短信</string>
+    <string name="reply_sending">正在发送…</string>
+    <string name="reply_sent">已发送</string>
+    <string name="reply_send_failed">发送失败：%1$s</string>
+    <string name="reply_confirm_title">确认发送短信？</string>
+    <string name="reply_confirm_body">收件人：%1$s
+
+%2$s</string>
+    <string name="reply_confirm_send">确认发送</string>
+    <string name="reply_cancel">取消</string>
+    <string name="reply_need_send_permission">发送短信需要 SEND_SMS 权限。</string>
+    <string name="reply_request_permission">请求短信权限</string>
+    <string name="reply_no_model">请先在模型探针页导入并选择模型。</string>
+    <string name="reply_model_failed">模型加载失败：%1$s</string>
+    <string name="reply_generate_failed">生成草稿失败。%1$s</string>
+    <string name="reply_revise_failed">修改草稿失败。%1$s</string>
+    <string name="reply_empty_instruction">请先填写修改要求。</string>
+    <string name="reply_empty_draft">请先写或生成一条草稿。</string>
+    <string name="reply_send_no_permission">发送前请授予 SEND_SMS 权限。</string>
+    <string name="reply_send_submitted">短信已提交，等待发送回执。</string>
+    <string name="reply_dismiss">关闭</string>
+    <string name="reply_loading">正在加载会话…</string>
+    <string name="reply_thread">回复</string>
 </resources>

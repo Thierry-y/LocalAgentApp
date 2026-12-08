@@ -60,6 +60,7 @@ class InboxViewModel(application: Application) : AndroidViewModel(application) {
     private val reader = container.smsReader
     private val threadSummaryRepository = container.threadSummaryRepository
     private val summarizeUseCase = container.summarizeUseCase
+    private val sendLogRepository = container.sendLogRepository
     private val localLlm = container.localLlm
     private val modelStore = container.modelStore
 
@@ -79,8 +80,20 @@ class InboxViewModel(application: Application) : AndroidViewModel(application) {
             combine(
                 repository.recentMessages,
                 threadSummaryRepository.observeAll(),
-            ) { messages, summaries ->
-                ThreadGrouper.group(messages, summaries.associateBy { it.threadId })
+                sendLogRepository.observeSent(),
+            ) { messages, summaries, sentLogs ->
+                val latestByThread = sentLogs
+                    .groupBy { it.threadId }
+                    .mapNotNull { (threadId, logs) ->
+                        logs.maxByOrNull { it.sentAt }?.let { threadId to it }
+                    }
+                    .toMap()
+                ThreadGrouper.group(
+                    messages = messages,
+                    summaries = summaries.associateBy { it.threadId },
+                    lastLocalReplyAtByThread = latestByThread.mapValues { it.value.sentAt },
+                    lastLocalReplyBodyByThread = latestByThread.mapValues { it.value.body },
+                )
             }.collect { threads ->
                 _ui.update { it.copy(threads = threads) }
             }
@@ -161,6 +174,7 @@ class InboxViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             runCatching {
                 threadSummaryRepository.clearAll()
+                sendLogRepository.clearAll()
                 repository.clearAll()
             }
                 .onSuccess {

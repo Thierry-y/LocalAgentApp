@@ -11,6 +11,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import com.yty.localagent.ui.inbox.InboxScreen
 import com.yty.localagent.ui.probe.ProbeScreen
+import com.yty.localagent.ui.reply.ReplyScreen
 import com.yty.localagent.ui.theme.LocalAgentTheme
 
 class MainActivity : ComponentActivity() {
@@ -28,9 +29,17 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun LocalAgentRoot() {
     var showProbe by rememberSaveable { mutableStateOf(false) }
-    if (showProbe) {
-        ProbeScreen(onBack = { showProbe = false })
-    } else {
-        InboxScreen(onOpenProbe = { showProbe = true })
+    var replyThreadId by rememberSaveable { mutableStateOf<String?>(null) }
+
+    when {
+        replyThreadId != null -> ReplyScreen(
+            threadId = replyThreadId.orEmpty(),
+            onBack = { replyThreadId = null },
+        )
+        showProbe -> ProbeScreen(onBack = { showProbe = false })
+        else -> InboxScreen(
+            onOpenProbe = { showProbe = true },
+            onOpenReply = { threadId -> replyThreadId = threadId },
+        )
     }
 }

@@ -65,6 +65,8 @@ data class ConversationThread(
     val pendingInbound: List<MessageEntity>,
     val needsReply: Boolean,
     val summary: ThreadSummary?,
+    val lastLocalReplyAt: Long? = null,
+    val lastLocalReplyBody: String? = null,
 ) {
     val summaryFresh: Boolean
         get() = summary != null && summary.lastMessageId == latestMessage.id
@@ -100,6 +102,8 @@ object ThreadGrouper {
     fun group(
         messages: List<MessageEntity>,
         summaries: Map<String, ThreadSummaryEntity>,
+        lastLocalReplyAtByThread: Map<String, Long> = emptyMap(),
+        lastLocalReplyBodyByThread: Map<String, String> = emptyMap(),
     ): List<ConversationThread> {
         if (messages.isEmpty()) return emptyList()
         return messages
@@ -113,9 +117,11 @@ object ThreadGrouper {
                 val latestOutbound = sorted.lastOrNull {
                     it.type == Telephony.Sms.MESSAGE_TYPE_SENT
                 }
+                val localReplyAt = lastLocalReplyAtByThread[threadId]
+                val lastReplyAt = maxOf(latestOutbound?.receivedAt ?: 0L, localReplyAt ?: 0L)
                 val pendingInbound = sorted.filter { message ->
                     message.type == Telephony.Sms.MESSAGE_TYPE_INBOX &&
-                        (latestOutbound == null || message.receivedAt > latestOutbound.receivedAt)
+                        message.receivedAt > lastReplyAt
                 }
                 ConversationThread(
                     threadId = threadId,
@@ -128,6 +134,8 @@ object ThreadGrouper {
                     pendingInbound = pendingInbound,
                     needsReply = pendingInbound.isNotEmpty(),
                     summary = summaries[threadId]?.toThreadSummary(),
+                    lastLocalReplyAt = localReplyAt,
+                    lastLocalReplyBody = lastLocalReplyBodyByThread[threadId],
                 )
             }
             .sortedByDescending { it.latestMessage.receivedAt }

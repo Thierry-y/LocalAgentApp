@@ -1,6 +1,6 @@
 # LocalAgent 实现计划：LiteRT-LM 本地「邮件/短信摘要 + 自动回复」助理
 
-> 状态：M2 按真机反馈调整为「按会话、只摘要未闭环会话」，待复测；建议用 Gemma3-1B / Gemma4-E2B 做质量验收
+> 状态：M3 代码与构建完成，待真机验收（生成/编辑/模型修改/发送闭环）；M2 已按会话和分类反馈收尾
 > 目标平台：Android，纯端侧推理（LiteRT-LM），不依赖云端 LLM
 > 相关文档：[LiteRT-LM Overview](https://developers.google.com/edge/litert-lm/overview) · [Android Kotlin 指南](https://developers.google.com/edge/litert-lm/android) · [litert-community 模型](https://huggingface.co/litert-community)
 
@@ -243,6 +243,15 @@ System prompt 三条硬约束：
 
 三种语气各一套 few-shot（工作正式 / 生活友好 / 极简一行），另外支持用户给「意图提示」（例如「说我去不了」）。
 
+**M3 实现落点**：
+
+- 会话卡片上的「回复」进入回复页；语气可选 简短 / 正式 / 友好，每个语气独立缓存当前草稿（本次进程内）。
+- 草稿是可编辑的 `OutlinedTextField`；用户输入「修改要求」后点「按这个要求修改」，模型带上下文和当前草稿重写，只返回短信正文。
+- 发送前统一弹确认框，显示完整号码和正文；确认后 `SmsManager.divideMessage` + `sendMultipartTextMessage`，每段接 sent `PendingIntent`。
+- `send_log` 记录 sending/sent/failed 和每段回执计数；全部段落成功才把会话视为已回复，失败会保留会话并显示错误。
+- 回复页没有模型时自动加载探针页选中的模型；SEND_SMS 权限在回复页按需请求。
+- M3 草稿暂存在 ReplyViewModel 内存（转屏保留，进程死亡丢失）；发送后的正文写 `send_log`。草稿历史表留到后续需要时再加。
+
 ### 5.3 Agent 工具层（M4）
 
 用 LiteRT-LM 的 `@Tool` + `ToolSet` 反射注册（`automaticToolCalling = true`），工具全部在本地执行：
@@ -268,8 +277,10 @@ messages(id TEXT PK, source TEXT, thread_id TEXT, sender TEXT, body TEXT,
 thread_summaries(thread_id TEXT PK, summary TEXT, key_points TEXT, action_required INTEGER,
                  deadline INTEGER, category TEXT, urgency TEXT, model TEXT, created_at INTEGER,
                  last_message_id TEXT, last_message_at INTEGER)
-drafts(id TEXT PK, thread_id TEXT, tone TEXT, text TEXT, state TEXT, created_at INTEGER)
-send_log(thread_id TEXT, draft_hash TEXT, sent_at INTEGER)   -- 防重复回复/死循环
+send_log(id INTEGER PK AUTOINCREMENT, thread_id TEXT, address TEXT, body TEXT,
+         sent_at INTEGER, status TEXT, error TEXT, draft_hash TEXT,
+         parts_total INTEGER, parts_ok INTEGER, parts_failed INTEGER)
+-- drafts 表暂缓：M3 草稿在 ReplyViewModel 内存；发送后正文在 send_log 里
 ```
 
 M1 实现额外加了 `type`（provider 的收件箱/已发送类型）、`read`（未读标记）、`external_id`（provider `_id`）
@@ -389,7 +400,7 @@ M1 只声明/请求 `READ_SMS`；`SEND_SMS` 到 M3 发回复时再加，`RECEIVE
 | **M0 探针（已完成）** | 升 Kotlin 2.4.21、加依赖/manifest、模型导入与 SHA-256 校验、`Engine` 加载、一条流式输出 | 真机（一台 GPU、一台 CPU-only）能输出中文且 `BenchmarkInfo` 有 tokens/s | 0.5–1 d |
 | **M1 采集（调整后待复测）** | `READ_SMS` 权限向导（请求为主，受限设置/ROM 开关做排查）+ 首次导入 + 按需补拉 + 已发送/收件箱列表 + Room | 真机拿到历史短信（含已发送）；手动同步能拉到新短信；拒绝时向导能指到具体一步 | 3–4 d |
 | **M2 摘要（调整后待复测）** | 按会话聚合、只摘要未闭环会话、批量、缓存、规则预筛、Inbox 会话卡片（分类/紧急度/待回复） | 20 条真实样本 summary 可读率 ≥ 90%，JSON 解析失败率 < 5% | 2 d |
-| **M3 短信回复** | 三种语气草稿、编辑、`SmsManager` 发送 + 回执状态、确认流程 | 能对短信完成一次「生成→改→发」闭环，失败有明确原因 | 2–3 d |
+| **M3 短信回复（代码完成，待真机）** | 三种语气草稿、用户编辑、让模型按需求修改、确认发送、`SmsManager` 分段发送 + sent 回执、`send_log` 闭环 | 能对短信完成一次「生成→改→发」闭环，失败有明确原因 | 2–3 d |
 | **M4 Gmail** | OAuth 登录与令牌管理、未读同步与 MIME 解析、回复、**新邮件起草 + 收件人解析 + 发送** | 说「给张伟写封邮件说周四会议改周五」能走完 候选确认→草稿→发送；token 过期能自动引导重登 | 3–4 d |
 | **M5 Agent** | 工具循环、批量处理未读、规则预筛（验证码/垃圾）、设置页（模型/后端/自动发送开关） | 「帮我处理今天的未读」一句话跑通 | 3 d |
 | **M6 打磨** | 模型管理（多档下载/切换/删除）、GPU 兼容名单与降级、性能与电量、隐私说明、上架合规 | 4 款不同 SoC 真机不崩；APK + 模型流程可交付 | 3 d |
@@ -430,6 +441,8 @@ MVP = M0–M4（约 11–14 个工作日）；完整 Agent ≈ 19 个工作日�
   实时入口推迟到 M5 重新评估。M1 只请求 `READ_SMS`，`SEND_SMS` 到 M3 再加。
 - **摘要单位**：M2 按会话（thread）而不是按单条消息；只处理最后一条来自对方、尚未回复的会话。
 - **建议回复**：M2 不生成，避免低阶模型答非所问；M3 用专门 prompt 和更强模型做草稿。
+- **发送闭环**：以 `send_log.status = sent` 作为「我已回复」的真相；即使系统短信 App 没把发出的短信写回 provider，会话也不会重新变成待回复。
+- **草稿持久化**：M3 先放内存，不建 drafts 表；后续需要草稿历史再迁移。
 
 待定：
 

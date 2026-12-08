@@ -83,7 +83,7 @@
 - **Compose 生命周期依赖 ≥ 2.10**：`collectAsStateWithLifecycle`、`viewModel()` 需要 `lifecycle-runtime-compose` / `lifecycle-viewmodel-compose`。
 - **Room + KSP**：Room 2.8.5 + KSP 2.3.15 已在 AGP 9.5.3 / Kotlin 2.4.21 下验证；schema 导出到 `app/schemas/`，加字段前先看它。
 - **`allowBackup` 必须是 `false`**：本地库里会存短信正文。
-- **短信权限**：M1 只请求 `READ_SMS`；`SEND_SMS` 到 M3 再加，`RECEIVE_SMS` 随实时监听一起推迟（M1 按需拉取）。K70 Pro 实测直接请求即可，受限设置只作为被拒后的排查入口。
+- **短信权限**：M1 读历史要 `READ_SMS`；M3 发回复再请求 `SEND_SMS`；`RECEIVE_SMS` 随实时监听一起推迟（按需拉取）。K70 Pro 实测直接请求即可，受限设置只作为被拒后的排查入口。
 
 ---
 
@@ -103,6 +103,8 @@
 | 构建奇慢、安装 OOM | `.litertlm` 放进了 `assets/` | 移到 `filesDir`，运行时下载或 adb push |
 | 权限请求被拒 / 读不到 | 可能是受限设置或 ROM 二级开关，也可能只是用户拒绝 | 向导先直接请求，失败后再引导应用信息/权限页；逐机验证 |
 | 超长短信只发出去前半段 | 没分片 | `divideMessage` + `sendMultipartTextMessage` |
+| 发出后会话仍是「未回复」 | 只依赖 provider 回写 | 以 `send_log.status = sent` 作为已回复真相；每段 sent PendingIntent 全部成功才标 sent |
+| 回复草稿发送后丢失 | M3 草稿只放 ViewModel | 转屏保留；进程死亡丢失，发送正文仍在 `send_log` |
 | `~/.gradle/.../*.lck` 只读文件系统 | 当前沙箱把家目录挂成只读 | 见 §5 的 `GRADLE_USER_HOME` |
 | `Unable to create debug keystore in /home/<user>/.android` | 家目录只读，签名要写 `~/.android` | 见 §5 的 `ANDROID_USER_HOME` |
 | 构建报找不到 Gradle 发行版 | wrapper 要往 `~/.gradle/wrapper` 写锁 | 同上，换 `GRADLE_USER_HOME` |

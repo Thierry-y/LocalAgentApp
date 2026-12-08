@@ -8,11 +8,15 @@ import androidx.core.content.ContextCompat
 import java.util.Locale
 
 /**
- * M1 只需要 READ_SMS：收件箱在用户进入时补拉，不做后台监听。
- * SEND_SMS 到 M3 发回复时再请求；RECEIVE_SMS 随实时监听一起推迟。
+ * M1 读历史只需要 READ_SMS；M3 发回复再加 SEND_SMS。
+ * RECEIVE_SMS 随实时监听一起推迟。
  */
-data class SmsPermissionState(val readSms: Boolean) {
+data class SmsPermissionState(
+    val readSms: Boolean,
+    val sendSms: Boolean = false,
+) {
     val canReadHistory: Boolean get() = readSms
+    val canSend: Boolean get() = sendSms
 }
 
 enum class RomHint {
@@ -25,10 +29,14 @@ enum class RomHint {
 
 object SmsPermissions {
 
-    val required: Array<String> = arrayOf(Manifest.permission.READ_SMS)
+    val required: Array<String> = arrayOf(
+        Manifest.permission.READ_SMS,
+        Manifest.permission.SEND_SMS,
+    )
 
     fun state(context: Context): SmsPermissionState = SmsPermissionState(
         readSms = granted(context, Manifest.permission.READ_SMS),
+        sendSms = granted(context, Manifest.permission.SEND_SMS),
     )
 
     fun romHint(): RomHint? {

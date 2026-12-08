@@ -45,6 +45,20 @@ class ThreadGrouperTest {
     }
 
     @Test
+    fun localSentLogClosesThreadEvenWithoutProviderOutbox() {
+        val inbound = message("m1", type = 1, at = 1_000)
+
+        val thread = ThreadGrouper.group(
+            messages = listOf(inbound),
+            summaries = emptyMap(),
+            lastLocalReplyAtByThread = mapOf("7" to 2_000L),
+        ).single()
+
+        assertFalse(thread.needsReply)
+        assertTrue(thread.pendingInbound.isEmpty())
+    }
+
+    @Test
     fun newMessageMakesOldSummaryStale() {
         val inbound = message("m1", type = 1, at = 1_000)
         val newer = message("m2", type = 1, at = 2_000)

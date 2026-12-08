@@ -8,8 +8,8 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
-    entities = [MessageEntity::class, ThreadSummaryEntity::class],
-    version = 4,
+    entities = [MessageEntity::class, ThreadSummaryEntity::class, SendLogEntity::class],
+    version = 5,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -17,6 +17,8 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun messageDao(): MessageDao
 
     abstract fun threadSummaryDao(): ThreadSummaryDao
+
+    abstract fun sendLogDao(): SendLogDao
 
     companion object {
         private const val NAME = "localagent.db"
@@ -103,13 +105,37 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `send_log` (
+                      `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                      `thread_id` TEXT NOT NULL,
+                      `address` TEXT NOT NULL,
+                      `body` TEXT NOT NULL,
+                      `sent_at` INTEGER NOT NULL,
+                      `status` TEXT NOT NULL,
+                      `error` TEXT,
+                      `draft_hash` TEXT NOT NULL,
+                      `parts_total` INTEGER NOT NULL,
+                      `parts_ok` INTEGER NOT NULL,
+                      `parts_failed` INTEGER NOT NULL
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_send_log_thread_id` ON `send_log` (`thread_id`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_send_log_sent_at` ON `send_log` (`sent_at`)")
+            }
+        }
+
         fun build(context: Context): AppDatabase =
             Room.databaseBuilder(
                 context.applicationContext,
                 AppDatabase::class.java,
                 NAME,
             )
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                 .build()
     }
 }
