@@ -15,8 +15,8 @@ class SummaryResponseParserTest {
         val raw = """
             ```json
             {"summaries":[
-              {"index":0,"summary":"周六停水检修","key_points":["9:00-12:00 停水","提前储水"],"action_required":true,"deadline":"2026-12-07T09:00:00+01:00","category":"personal","urgency":"medium","suggested_reply":"收到，我会提前储水。"},
-              {"index":1,"summary":"验证码 123456","key_points":["验证码 123456"],"action_required":false,"deadline":"","category":"verification","urgency":"high","suggested_reply":""}
+              {"thread_index":0,"summary":"周六停水检修","key_points":["9:00-12:00 停水","提前储水"],"action_required":true,"deadline":"2026-12-07T09:00:00+01:00","category":"personal","urgency":"medium"},
+              {"thread_index":1,"summary":"验证码 123456","key_points":["验证码 123456"],"action_required":false,"deadline":"","category":"verification","urgency":"high"}
             ]}
             ```
         """.trimIndent()
@@ -42,7 +42,7 @@ class SummaryResponseParserTest {
 
     @Test
     fun invalidItemsAreSkipped() {
-        val raw = """{"summaries":[{"index":0,"summary":"","category":"work"},{"index":1,"summary":"ok","category":"unknown","urgency":"weird"}]}"""
+        val raw = """{"summaries":[{"thread_index":0,"summary":"","category":"work"},{"thread_index":1,"summary":"ok","category":"unknown","urgency":"weird"}]}"""
         val result = parser.parse(raw)
 
         assertEquals(1, result.byIndex.size)

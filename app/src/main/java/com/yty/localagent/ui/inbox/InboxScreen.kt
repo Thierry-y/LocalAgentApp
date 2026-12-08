@@ -50,12 +50,12 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.yty.localagent.R
-import com.yty.localagent.data.db.MessageEntity
 import com.yty.localagent.data.sms.RomHint
 import com.yty.localagent.data.sms.SmsPermissions
 import com.yty.localagent.data.sms.SmsReadProbe
-import com.yty.localagent.domain.summary.MessageSummary
+import com.yty.localagent.domain.summary.ConversationThread
 import com.yty.localagent.domain.summary.SummaryCategory
+import com.yty.localagent.domain.summary.ThreadSummary
 import com.yty.localagent.domain.summary.SummaryUrgency
 import java.text.DateFormat
 import java.util.Date
@@ -394,14 +394,14 @@ private fun InboxContent(
             )
         }
 
-        if (state.messages.isEmpty() && !state.importing) {
+        if (state.threads.isEmpty() && !state.importing) {
             item(key = "empty") {
                 EmptyCard(onImportHistory)
             }
         }
 
-        items(state.messages, key = { it.id }) { message ->
-            MessageCard(message, state.summaries[message.id])
+        items(state.threads, key = { it.threadId }) { thread ->
+            ThreadCard(thread)
         }
 
         item(key = "privacy") {
@@ -437,6 +437,11 @@ private fun StatusCard(
                     state.inboxCount,
                     state.sentCount,
                 ),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+                text = stringResource(R.string.inbox_thread_count, state.threads.size),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -533,8 +538,12 @@ private fun EmptyCard(onImportHistory: () -> Unit) {
 }
 
 @Composable
-private fun MessageCard(message: MessageEntity, summary: MessageSummary?) {
-    val isSent = message.type == Telephony.Sms.MESSAGE_TYPE_SENT
+private fun ThreadCard(thread: ConversationThread) {
+    val latest = thread.latestMessage
+    val isSent = latest.type == Telephony.Sms.MESSAGE_TYPE_SENT
+    val unread = thread.pendingInbound.any { !it.read }
+    val summary = thread.summary
+
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(
             modifier = Modifier.padding(16.dp),
@@ -545,7 +554,7 @@ private fun MessageCard(message: MessageEntity, summary: MessageSummary?) {
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                if (!message.read && !isSent) {
+                if (unread) {
                     Text(
                         text = "●",
                         color = MaterialTheme.colorScheme.primary,
@@ -553,45 +562,87 @@ private fun MessageCard(message: MessageEntity, summary: MessageSummary?) {
                     )
                 }
                 Text(
-                    text = message.sender.ifBlank { stringResource(R.string.inbox_unknown_sender) },
+                    text = thread.address.ifBlank {
+                        stringResource(R.string.inbox_unknown_sender)
+                    },
                     modifier = Modifier.weight(1f),
                     style = MaterialTheme.typography.titleSmall,
-                    fontWeight = if (!message.read && !isSent) FontWeight.Bold else FontWeight.Normal,
+                    fontWeight = if (unread) FontWeight.Bold else FontWeight.Normal,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    text = formatTimestamp(message.receivedAt),
+                    text = formatTimestamp(latest.receivedAt),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            if (isSent || !message.read) {
-                Text(
+
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                SummaryBadge(
                     text = stringResource(
-                        if (isSent) R.string.inbox_sent else R.string.inbox_unread,
+                        if (thread.needsReply) R.string.thread_needs_reply
+                        else R.string.thread_replied,
                     ),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    container = if (thread.needsReply) {
+                        MaterialTheme.colorScheme.primaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.surfaceVariant
+                    },
                 )
+                if (thread.pendingInbound.size > 1) {
+                    Text(
+                        text = stringResource(
+                            R.string.thread_pending_inbound,
+                            thread.pendingInbound.size,
+                        ),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                if (unread) {
+                    Text(
+                        text = stringResource(R.string.inbox_unread),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
+
             SelectionContainer {
                 Text(
-                    text = message.body,
+                    text = if (isSent) {
+                        stringResource(R.string.thread_me_prefix) + " " + latest.body
+                    } else {
+                        latest.body
+                    },
                     style = MaterialTheme.typography.bodyMedium,
-                    maxLines = if (summary == null) 8 else 4,
+                    maxLines = if (thread.summaryVisible) 3 else 6,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            if (summary != null) {
+
+            if (thread.summaryVisible && summary != null) {
                 SummarySection(summary)
+            } else if (thread.needsReply) {
+                Text(
+                    text = stringResource(R.string.thread_needs_summary),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.tertiary,
+                )
+            } else {
+                Text(
+                    text = stringResource(R.string.thread_no_summary_needed),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
     }
 }
 
 @Composable
-private fun SummarySection(summary: MessageSummary) {
+private fun SummarySection(summary: ThreadSummary) {
     HorizontalDivider()
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         SummaryBadge(
@@ -625,13 +676,6 @@ private fun SummarySection(summary: MessageSummary) {
             text = stringResource(R.string.summary_deadline, formatTimestamp(deadline)),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.error,
-        )
-    }
-    if (summary.suggestedReply.isNotBlank()) {
-        Text(
-            text = stringResource(R.string.summary_suggested_reply, summary.suggestedReply),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.primary,
         )
     }
 }
@@ -704,7 +748,7 @@ private fun SummaryActionCard(
                     ) {
                         Text(stringResource(R.string.summary_generate))
                     }
-                    if (state.summaries.isNotEmpty()) {
+                    if (state.hasSummaries) {
                         TextButton(onClick = onClear) {
                             Text(stringResource(R.string.summary_clear))
                         }

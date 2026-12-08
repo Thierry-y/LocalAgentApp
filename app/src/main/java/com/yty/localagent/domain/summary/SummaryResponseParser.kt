@@ -46,7 +46,7 @@ class SummaryResponseParser {
         val obj = element.asJsonObject
         val summary = obj.string("summary").orEmpty().trim()
         if (summary.isEmpty()) return null
-        val index = obj.int("index") ?: position
+        val index = obj.int("thread_index") ?: obj.int("index") ?: position
         if (index < 0) return null
 
         return index to ParsedSummary(
@@ -56,7 +56,6 @@ class SummaryResponseParser {
             deadline = DeadlineParser.parse(obj.string("deadline")),
             category = SummaryCategory.fromWire(obj.string("category").orEmpty()),
             urgency = SummaryUrgency.fromWire(obj.string("urgency").orEmpty()),
-            suggestedReply = obj.string("suggested_reply").orEmpty().trim(),
         )
     }
 

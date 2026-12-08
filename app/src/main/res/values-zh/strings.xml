@@ -77,7 +77,6 @@
     <string name="inbox_privacy_note">短信正文只保存在本机，不上传。</string>
     <string name="inbox_unknown_sender">未知号码</string>
     <string name="inbox_unread">未读</string>
-    <string name="inbox_sent">已发送</string>
     <string name="inbox_read_probe">测试读取短信</string>
     <string name="inbox_read_ok">可以读取 %1$d 条短信。</string>
     <string name="inbox_read_failed">读取失败：%1$s</string>
@@ -108,25 +107,30 @@
     <string name="perm_troubleshoot_body">Android 13+ 的部分设备需要先在应用信息右上角 ⋮ 允许「受限设置」；MIUI / ColorOS 还可能在「权限管理 → 短信」里有二级开关。</string>
     <string name="inbox_sync_mode">进入收件箱时补拉最近 7 天；不做后台实时监听。</string>
     <string name="inbox_count_breakdown">收件 %1$d · 已发送 %2$d</string>
+    <string name="inbox_thread_count">会话 %1$d 个</string>
+    <string name="thread_needs_reply">未回复</string>
+    <string name="thread_replied">已回复</string>
+    <string name="thread_pending_inbound">对方有 %1$d 条未回复</string>
+    <string name="thread_needs_summary">还没有摘要，点上面的「生成摘要」。</string>
+    <string name="thread_no_summary_needed">已回复，无需摘要。</string>
     <string name="inbox_sent_note">只读取系统短信库（SMS）；RCS / 富媒体消息不会出现在这里。</string>
 
-    <string name="summary_section_title">AI 摘要</string>
-    <string name="summary_pending">待摘要 %1$d 条</string>
-    <string name="summary_action_body">为收件短信生成结构化摘要，每次最多 20 条；需要时自动加载探针页选中的模型。</string>
+    <string name="summary_section_title">AI 会话摘要</string>
+    <string name="summary_pending">待摘要 %1$d 个会话</string>
+    <string name="summary_action_body">只总结最后一条来自对方、尚未回复的会话；每次最多 8 个会话，需要时自动加载探针页选中的模型。</string>
     <string name="summary_generate">生成摘要</string>
     <string name="summary_cancel">取消</string>
     <string name="summary_progress">正在摘要 %1$d / %2$d…</string>
     <string name="summary_loading_model">正在加载选中的模型…</string>
-    <string name="summary_done">摘要完成：成功 %1$d 条，失败 %2$d 条。</string>
+    <string name="summary_done">摘要完成：成功 %1$d 个会话，失败 %2$d 个。</string>
     <string name="summary_cancelled">摘要已取消。</string>
     <string name="summary_cancelling">当前批次结束后停止…</string>
-    <string name="summary_none_pending">没有待摘要的收件短信。</string>
+    <string name="summary_none_pending">没有待摘要的未回复会话。</string>
     <string name="summary_no_model">请先在模型探针页导入并选择模型。</string>
     <string name="summary_model_failed">模型加载失败：%1$s</string>
     <string name="summary_failed">摘要失败。</string>
-    <string name="summary_all_done">所有收件短信都已摘要。</string>
+    <string name="summary_all_done">所有未回复会话都已摘要。</string>
     <string name="summary_deadline">截止：%1$s</string>
-    <string name="summary_suggested_reply">建议回复：%1$s</string>
     <string name="summary_action_required">需回复</string>
     <string name="summary_category_work">工作</string>
     <string name="summary_category_personal">个人</string>
@@ -139,4 +143,5 @@
     <string name="summary_urgency_high">高</string>
     <string name="summary_clear">清除摘要</string>
     <string name="summary_cleared">摘要缓存已清除。</string>
+    <string name="thread_me_prefix">我：</string>
 </resources>

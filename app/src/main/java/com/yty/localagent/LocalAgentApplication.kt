@@ -5,7 +5,7 @@ import android.content.Context
 import com.yty.localagent.core.llm.LocalLlm
 import com.yty.localagent.core.llm.ModelStore
 import com.yty.localagent.data.db.AppDatabase
-import com.yty.localagent.data.db.SummaryRepository
+import com.yty.localagent.data.db.ThreadSummaryRepository
 import com.yty.localagent.data.sms.SmsReader
 import com.yty.localagent.data.sms.SmsRepository
 import com.yty.localagent.domain.summary.SummarizeUseCase
@@ -29,8 +29,8 @@ class AppContainer(context: Context) {
     val database = AppDatabase.build(context)
     val smsReader = SmsReader(context)
     val smsRepository = SmsRepository(database.messageDao(), smsReader)
-    val summaryRepository = SummaryRepository(database.summaryDao())
-    val summarizeUseCase = SummarizeUseCase(localLlm, summaryRepository)
+    val threadSummaryRepository = ThreadSummaryRepository(database.threadSummaryDao())
+    val summarizeUseCase = SummarizeUseCase(localLlm, threadSummaryRepository)
 }
 
 class LocalAgentApplication : Application() {

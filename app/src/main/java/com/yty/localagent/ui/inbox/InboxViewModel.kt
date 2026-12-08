@@ -2,24 +2,23 @@ package com.yty.localagent.ui.inbox
 
 import android.app.Application
 import android.content.Context
-import android.provider.Telephony
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.yty.localagent.LocalAgentApplication
 import com.yty.localagent.R
 import com.yty.localagent.core.llm.BackendKind
 import com.yty.localagent.core.llm.LlmState
-import com.yty.localagent.data.db.MessageEntity
 import com.yty.localagent.data.sms.RomHint
 import com.yty.localagent.data.sms.SmsAccessException
 import com.yty.localagent.data.sms.SmsPermissionState
 import com.yty.localagent.data.sms.SmsPermissions
 import com.yty.localagent.data.sms.SmsReadProbe
-import com.yty.localagent.domain.summary.MessageSummary
-import com.yty.localagent.domain.summary.toMessageSummary
+import com.yty.localagent.domain.summary.ConversationThread
+import com.yty.localagent.domain.summary.ThreadGrouper
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
@@ -30,7 +29,7 @@ data class InboxMessage(val text: String, val isError: Boolean)
 data class InboxUiState(
     val permissions: SmsPermissionState = SmsPermissionState(readSms = false),
     val romHint: RomHint? = null,
-    val messages: List<MessageEntity> = emptyList(),
+    val threads: List<ConversationThread> = emptyList(),
     val totalCount: Int = 0,
     val inboxCount: Int = 0,
     val sentCount: Int = 0,
@@ -40,7 +39,6 @@ data class InboxUiState(
     val readProbe: SmsReadProbe? = null,
     val lastSyncAt: Long? = null,
     val message: InboxMessage? = null,
-    val summaries: Map<String, MessageSummary> = emptyMap(),
     val llm: LlmState = LlmState.Idle,
     val summarizing: Boolean = false,
     val summaryProcessed: Int = 0,
@@ -49,9 +47,10 @@ data class InboxUiState(
     val canReadHistory: Boolean get() = permissions.canReadHistory
 
     val pendingSummaryCount: Int
-        get() = messages.count { message ->
-            message.type == Telephony.Sms.MESSAGE_TYPE_INBOX && !summaries.containsKey(message.id)
-        }
+        get() = threads.count { it.summaryPending }
+
+    val hasSummaries: Boolean
+        get() = threads.any { it.summary != null }
 }
 
 class InboxViewModel(application: Application) : AndroidViewModel(application) {
@@ -59,7 +58,7 @@ class InboxViewModel(application: Application) : AndroidViewModel(application) {
     private val container = (application as LocalAgentApplication).container
     private val repository = container.smsRepository
     private val reader = container.smsReader
-    private val summaryRepository = container.summaryRepository
+    private val threadSummaryRepository = container.threadSummaryRepository
     private val summarizeUseCase = container.summarizeUseCase
     private val localLlm = container.localLlm
     private val modelStore = container.modelStore
@@ -77,8 +76,13 @@ class InboxViewModel(application: Application) : AndroidViewModel(application) {
 
     init {
         viewModelScope.launch {
-            repository.recentMessages.collect { messages ->
-                _ui.update { it.copy(messages = messages) }
+            combine(
+                repository.recentMessages,
+                threadSummaryRepository.observeAll(),
+            ) { messages, summaries ->
+                ThreadGrouper.group(messages, summaries.associateBy { it.threadId })
+            }.collect { threads ->
+                _ui.update { it.copy(threads = threads) }
             }
         }
         viewModelScope.launch {
@@ -94,17 +98,6 @@ class InboxViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             repository.sentCount.collect { count ->
                 _ui.update { it.copy(sentCount = count) }
-            }
-        }
-        viewModelScope.launch {
-            summaryRepository.observeAll().collect { summaries ->
-                _ui.update {
-                    it.copy(
-                        summaries = summaries.associate { entity ->
-                            entity.messageId to entity.toMessageSummary()
-                        },
-                    )
-                }
             }
         }
         viewModelScope.launch {
@@ -167,7 +160,7 @@ class InboxViewModel(application: Application) : AndroidViewModel(application) {
         silentSyncJob = null
         viewModelScope.launch {
             runCatching {
-                summaryRepository.clearAll()
+                threadSummaryRepository.clearAll()
                 repository.clearAll()
             }
                 .onSuccess {
@@ -193,16 +186,15 @@ class InboxViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /**
-     * 只摘要 inbox 且没有缓存的消息，每次最多 20 条；模型未加载时自动加载
-     * 探针页选中的模型。sent 消息作为上下文展示，不做摘要。
+     * 只摘要「最后一条来自对方、尚未回复」的会话，每次最多 8 个会话；
+     * 模型未加载时自动加载探针页选中的模型。已回复会话只展示，不生成摘要。
      */
     fun summarizePending() {
         if (summaryJob?.isActive == true || _ui.value.summarizing || _ui.value.importing) return
         val state = _ui.value
-        val candidates = state.messages
-            .filter { it.type == Telephony.Sms.MESSAGE_TYPE_INBOX }
-            .filterNot { state.summaries.containsKey(it.id) }
-            .take(MAX_SUMMARIZE_PER_RUN)
+        val candidates = state.threads
+            .filter { it.summaryPending }
+            .take(MAX_THREADS_PER_RUN)
         if (candidates.isEmpty()) {
             _ui.update {
                 it.copy(message = InboxMessage(getString(R.string.summary_none_pending), false))
@@ -268,7 +260,7 @@ class InboxViewModel(application: Application) : AndroidViewModel(application) {
     fun clearSummaries() {
         if (_ui.value.summarizing) return
         viewModelScope.launch {
-            runCatching { summaryRepository.clearAll() }
+            runCatching { threadSummaryRepository.clearAll() }
                 .onSuccess {
                     _ui.update {
                         it.copy(message = InboxMessage(getString(R.string.summary_cleared), false))
@@ -399,6 +391,6 @@ class InboxViewModel(application: Application) : AndroidViewModel(application) {
         const val PREFS = "sms_sync"
         const val KEY_HISTORY_IMPORTED = "history_imported_v2"
         const val KEY_AUTO_SYNC = "auto_sync"
-        const val MAX_SUMMARIZE_PER_RUN = 20
+        const val MAX_THREADS_PER_RUN = 8
     }
 }

@@ -77,7 +77,6 @@
     <string name="inbox_privacy_note">SMS bodies stay on this device only and are never uploaded.</string>
     <string name="inbox_unknown_sender">Unknown sender</string>
     <string name="inbox_unread">Unread</string>
-    <string name="inbox_sent">Sent</string>
     <string name="inbox_read_probe">Test SMS read</string>
     <string name="inbox_read_ok">Can read %1$d messages.</string>
     <string name="inbox_read_failed">Read failed: %1$s</string>
@@ -108,25 +107,30 @@
     <string name="perm_troubleshoot_body">Some Android 13+ devices require allowing restricted settings from App info ⋮ first. MIUI/ColorOS may also hide a second SMS switch under Permissions.</string>
     <string name="inbox_sync_mode">Recent 7 days are refreshed when the inbox opens; no background listening.</string>
     <string name="inbox_count_breakdown">Inbox %1$d · Sent %2$d</string>
+    <string name="inbox_thread_count">%1$d conversations</string>
+    <string name="thread_needs_reply">Needs reply</string>
+    <string name="thread_replied">Replied</string>
+    <string name="thread_pending_inbound">%1$d unreplied messages from them</string>
+    <string name="thread_needs_summary">No summary yet; tap Generate summaries above.</string>
+    <string name="thread_no_summary_needed">Already replied; no summary needed.</string>
     <string name="inbox_sent_note">Only the system SMS store is read; RCS/rich messages are not available.</string>
 
-    <string name="summary_section_title">AI summaries</string>
-    <string name="summary_pending">%1$d pending</string>
-    <string name="summary_action_body">Structured summaries for inbox messages. Up to 20 per run; the selected model loads automatically when needed.</string>
+    <string name="summary_section_title">AI conversation summaries</string>
+    <string name="summary_pending">%1$d conversations pending</string>
+    <string name="summary_action_body">Only conversations whose last message is from the other person and is still unanswered are summarized. Up to 8 conversations per run; the selected model loads automatically.</string>
     <string name="summary_generate">Generate summaries</string>
     <string name="summary_cancel">Cancel</string>
     <string name="summary_progress">Summarizing %1$d / %2$d…</string>
     <string name="summary_loading_model">Loading the selected model…</string>
-    <string name="summary_done">Summaries done: %1$d succeeded, %2$d failed.</string>
+    <string name="summary_done">Summaries done: %1$d conversations succeeded, %2$d failed.</string>
     <string name="summary_cancelled">Summarization cancelled.</string>
     <string name="summary_cancelling">Stopping after the current batch…</string>
-    <string name="summary_none_pending">No inbox messages need a summary.</string>
+    <string name="summary_none_pending">No unanswered conversations need a summary.</string>
     <string name="summary_no_model">Import and select a model in the Model probe first.</string>
     <string name="summary_model_failed">Model load failed: %1$s</string>
     <string name="summary_failed">Summarization failed.</string>
-    <string name="summary_all_done">All inbox messages are summarized.</string>
+    <string name="summary_all_done">All unanswered conversations are summarized.</string>
     <string name="summary_deadline">Deadline: %1$s</string>
-    <string name="summary_suggested_reply">Suggested reply: %1$s</string>
     <string name="summary_action_required">Reply needed</string>
     <string name="summary_category_work">Work</string>
     <string name="summary_category_personal">Personal</string>
@@ -139,4 +143,5 @@
     <string name="summary_urgency_high">High</string>
     <string name="summary_clear">Clear summaries</string>
     <string name="summary_cleared">Cached summaries cleared.</string>
+    <string name="thread_me_prefix">Me:</string>
 </resources>

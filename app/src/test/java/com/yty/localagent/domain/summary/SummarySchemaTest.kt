@@ -11,7 +11,7 @@ class SummarySchemaTest {
         val format = ResponseFormat.json(SummarySchema.jsonSchema())
 
         assertTrue(format.schemaOrPattern.contains("\"summaries\""))
-        assertTrue(format.schemaOrPattern.contains("\"suggested_reply\""))
+        assertTrue(format.schemaOrPattern.contains("\"thread_index\""))
         assertTrue(format.schemaOrPattern.contains("\"verification\""))
     }
 }

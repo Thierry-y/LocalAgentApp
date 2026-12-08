@@ -1,8 +1,7 @@
 package com.yty.localagent.domain.summary
 
 /**
- * 给 LLGuidance 约束解码用的 JSON Schema。字段刻意保持简单（object/array/string/
- * integer/boolean/enum），避免小模型在复杂 schema 上卡死。
+ * 给 LLGuidance 约束解码用的 JSON Schema。按会话输出，字段保持简单。
  */
 object SummarySchema {
 
@@ -14,7 +13,7 @@ object SummarySchema {
                 "items" to linkedMapOf(
                     "type" to "object",
                     "properties" to linkedMapOf(
-                        "index" to linkedMapOf("type" to "integer"),
+                        "thread_index" to linkedMapOf("type" to "integer"),
                         "summary" to linkedMapOf("type" to "string"),
                         "key_points" to linkedMapOf(
                             "type" to "array",
@@ -30,17 +29,15 @@ object SummarySchema {
                             "type" to "string",
                             "enum" to SummaryUrgency.entries.map { it.wire },
                         ),
-                        "suggested_reply" to linkedMapOf("type" to "string"),
                     ),
                     "required" to listOf(
-                        "index",
+                        "thread_index",
                         "summary",
                         "key_points",
                         "action_required",
                         "deadline",
                         "category",
                         "urgency",
-                        "suggested_reply",
                     ),
                 ),
             ),

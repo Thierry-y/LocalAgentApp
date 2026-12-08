@@ -1,6 +1,6 @@
 # LocalAgent 实现计划：LiteRT-LM 本地「邮件/短信摘要 + 自动回复」助理
 
-> 状态：M1 已按真机反馈调整；M2 代码与构建完成，待真机质量验收（建议先换 Gemma3-1B / Gemma4-E2B）
+> 状态：M2 按真机反馈调整为「按会话、只摘要未闭环会话」，待复测；建议用 Gemma3-1B / Gemma4-E2B 做质量验收
 > 目标平台：Android，纯端侧推理（LiteRT-LM），不依赖云端 LLM
 > 相关文档：[LiteRT-LM Overview](https://developers.google.com/edge/litert-lm/overview) · [Android Kotlin 指南](https://developers.google.com/edge/litert-lm/android) · [litert-community 模型](https://huggingface.co/litert-community)
 
@@ -210,21 +210,25 @@ interface LocalLlm {
 ```
 
 要点：
-- **批量摊薄成本**：一次请求打包 5–10 条短消息（总 token 控制在 ~1200 内），返回 JSON 数组，单条开销下降一个量级。
+- **按会话而不是按单条**：同一 `thread_id`（或退化为对方号码）的消息聚成一个会话；只处理「最后一条来自对方、尚未回复」的会话。用户已经回复过的会话不再生成摘要/建议回复。
+- **批量摊薄成本**：一次请求打包 3 个会话（总 token 控制在 ~1800 内），返回 JSON 数组；每次点击最多处理 8 个未闭环会话。
 - **长邮件线程**：先分块摘要（map），再合成（reduce）；`maxNumTokens` 用 4096–8192，随内存档位调整。
-- **缓存命中**：`messages.rawHash` 去重，同一条消息不重复推理；摘要写在 `summaries` 表，同一条短信第二次不调模型。
+- **缓存命中**：摘要按 `thread_id` 存在 `thread_summaries`，记录生成时的 `last_message_id`；会话最后一条变化（新消息或用户回复）就视为过期，重新生成。
 - **温度 0.2–0.3**，`topK=40, topP=0.95`；分类/VIP 判定可先跑规则（验证码正则、营销关键词），模型只处理灰区。
 
-**M2 实现落点**：
+**M2 实现落点（按真机反馈调整）**：
 
+- 摘要单位是**会话**：按 `thread_id` 聚合；没有 thread_id 时退化为对方号码。只处理最后一条来自对方、尚未回复的会话。
+- 已回复的会话（最后一条是我发出的）不生成摘要，也不生成建议回复；卡上显示「已回复」。
+- **M2 不生成建议回复**：0.6B 的回复草稿答非所问，回复生成留给 M3 用专门 prompt / 更强模型做；schema 去掉 `suggested_reply`，输出更短也更快。
 - 约束解码：`ConversationConfig(enableResponseFormat = true)` + `ResponseFormat.json(schema)`；
-  schema 是 `{"summaries":[{index,summary,key_points,action_required,deadline,category,urgency,suggested_reply}]}`。
+  schema 是 `{"summaries":[{thread_index,summary,key_points,action_required,deadline,category,urgency}]}`。
   万一当前后端/模型不支持 LLGuidance，自动回退到普通文本模式 + 提示词要求 JSON，再由 `SummaryResponseParser` 解析。
-- 批量：最多 6 条 / 1600 字符一批；一次点击最多处理 20 条未摘要的收件短信，按 batch 串行。
+- 批量：最多 3 个会话 / 1800 字符一批；一次点击最多处理 8 个未闭环会话，按 batch 串行。
 - 规则预筛：验证码（正则提取）、强营销（「退订」+ promo）、明显垃圾短信直接生成摘要，不占模型调用。
 - `deadline` 必须是可解析的 ISO-8601，且原文里要有日期/时间/相对时间线索，否则置空，避免小模型脑补。
-- 解析失败时对批内缺失的条目单条重试一次；仍失败则计入失败数，不写脏摘要。
-- sent 消息只作为上下文展示，M2 不生成摘要。
+- 解析失败时对批内缺失的会话单条重试一次；仍失败则计入失败数，不写脏摘要。
+- 为了控制耗时：不做回复草稿、按会话合并、批量 3 个会话；20 条短信通常聚成远少于 20 个会话。
 
 ### 5.2 回复生成：约束「不编造」
 
@@ -258,9 +262,9 @@ System prompt 三条硬约束：
 ```sql
 messages(id TEXT PK, source TEXT, thread_id TEXT, sender TEXT, body TEXT,
          received_at INTEGER, raw_hash TEXT UNIQUE, handled INTEGER)
-summaries(message_id TEXT PK, summary TEXT, key_points TEXT, action_required INTEGER,
-          deadline INTEGER, category TEXT, urgency TEXT, suggested_reply TEXT,
-          model TEXT, created_at INTEGER)
+thread_summaries(thread_id TEXT PK, summary TEXT, key_points TEXT, action_required INTEGER,
+                 deadline INTEGER, category TEXT, urgency TEXT, model TEXT, created_at INTEGER,
+                 last_message_id TEXT, last_message_at INTEGER)
 drafts(id TEXT PK, thread_id TEXT, tone TEXT, text TEXT, state TEXT, created_at INTEGER)
 send_log(thread_id TEXT, draft_hash TEXT, sent_at INTEGER)   -- 防重复回复/死循环
 ```
@@ -269,8 +273,8 @@ M1 实现额外加了 `type`（provider 的收件箱/已发送类型）、`read`
 三列；`raw_hash = sha256(address + "\0" + body + "\0" + date)` 唯一索引去重，`id = "sms:" + raw_hash`。
 
 DB v2 迁移只清数据不改表结构：删除有 provider 对应行的旧广播副本，以及同一 `external_id` 的重复行，
-用于修复 v1 实时监听时期已经产生的双入库。DB v3 新增 `summaries` 表（外键 CASCADE），
-`message_id` 来自 raw_hash，同一条短信不重复推理。
+用于修复 v1 实时监听时期已经产生的双入库。DB v4 用 `thread_summaries` 替代按消息的 `summaries`：
+主键是 `thread_id`，`last_message_id` 用于判断缓存是否过期；旧表在迁移中删除。
 
 ### 5.5 短信采集：全量 `READ_SMS`（已定）
 
@@ -381,7 +385,7 @@ M1 只声明/请求 `READ_SMS`；`SEND_SMS` 到 M3 发回复时再加，`RECEIVE
 |---|---|---|---|
 | **M0 探针（已完成）** | 升 Kotlin 2.4.21、加依赖/manifest、模型导入与 SHA-256 校验、`Engine` 加载、一条流式输出 | 真机（一台 GPU、一台 CPU-only）能输出中文且 `BenchmarkInfo` 有 tokens/s | 0.5–1 d |
 | **M1 采集（调整后待复测）** | `READ_SMS` 权限向导（请求为主，受限设置/ROM 开关做排查）+ 首次导入 + 按需补拉 + 已发送/收件箱列表 + Room | 真机拿到历史短信（含已发送）；手动同步能拉到新短信；拒绝时向导能指到具体一步 | 3–4 d |
-| **M2 摘要（代码完成，待真机）** | 结构化摘要、批量、缓存、规则预筛、Inbox 摘要卡片（分类/紧急度/待回复/建议回复） | 20 条真实样本 summary 可读率 ≥ 90%，JSON 解析失败率 < 5% | 2 d |
+| **M2 摘要（调整后待复测）** | 按会话聚合、只摘要未闭环会话、批量、缓存、规则预筛、Inbox 会话卡片（分类/紧急度/待回复） | 20 条真实样本 summary 可读率 ≥ 90%，JSON 解析失败率 < 5% | 2 d |
 | **M3 短信回复** | 三种语气草稿、编辑、`SmsManager` 发送 + 回执状态、确认流程 | 能对短信完成一次「生成→改→发」闭环，失败有明确原因 | 2–3 d |
 | **M4 Gmail** | OAuth 登录与令牌管理、未读同步与 MIME 解析、回复、**新邮件起草 + 收件人解析 + 发送** | 说「给张伟写封邮件说周四会议改周五」能走完 候选确认→草稿→发送；token 过期能自动引导重登 | 3–4 d |
 | **M5 Agent** | 工具循环、批量处理未读、规则预筛（验证码/垃圾）、设置页（模型/后端/自动发送开关） | 「帮我处理今天的未读」一句话跑通 | 3 d |
@@ -421,6 +425,8 @@ MVP = M0–M4（约 11–14 个工作日）；完整 Agent ≈ 19 个工作日�
   0.6B 保留为冒烟测试档。换模型是数据/配置层面的动作，不需要改推理代码。
 - **短信同步方式**：M1 按需拉取（进收件箱补 7 天 + 手动同步），不做 `SMS_RECEIVED` / `ContentObserver` 后台监听；
   实时入口推迟到 M5 重新评估。M1 只请求 `READ_SMS`，`SEND_SMS` 到 M3 再加。
+- **摘要单位**：M2 按会话（thread）而不是按单条消息；只处理最后一条来自对方、尚未回复的会话。
+- **建议回复**：M2 不生成，避免低阶模型答非所问；M3 用专门 prompt 和更强模型做草稿。
 
 待定：
 

@@ -1,15 +1,16 @@
 package com.yty.localagent.domain.summary
 
-import com.yty.localagent.data.db.MessageEntity
-
 /**
  * 先跑规则再交给模型：验证码和强营销/垃圾短信不需要浪费一次推理，
- * 而且验证码由正则提取比模型抄写更可靠。
+ * 而且验证码由正则提取比模型抄写更可靠。只处理未闭环会话。
  */
 class RuleSummarizer {
 
-    fun summarize(message: MessageEntity): ParsedSummary? {
-        val body = message.body
+    fun summarize(thread: ConversationThread): ParsedSummary? {
+        val body = thread.pendingInbound.lastOrNull()?.body
+            ?: thread.latestInbound?.body
+            ?: return null
+
         otpCode(body)?.let { code ->
             return ParsedSummary(
                 summary = "验证码：$code",
@@ -18,7 +19,6 @@ class RuleSummarizer {
                 deadline = null,
                 category = SummaryCategory.VERIFICATION,
                 urgency = SummaryUrgency.HIGH,
-                suggestedReply = "",
             )
         }
 
@@ -30,7 +30,6 @@ class RuleSummarizer {
                 deadline = null,
                 category = SummaryCategory.SPAM,
                 urgency = SummaryUrgency.LOW,
-                suggestedReply = "",
             )
         }
 
@@ -42,7 +41,6 @@ class RuleSummarizer {
                 deadline = null,
                 category = SummaryCategory.MARKETING,
                 urgency = SummaryUrgency.LOW,
-                suggestedReply = "",
             )
         }
 

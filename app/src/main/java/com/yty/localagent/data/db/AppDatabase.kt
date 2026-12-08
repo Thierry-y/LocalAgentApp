@@ -8,15 +8,15 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
-    entities = [MessageEntity::class, SummaryEntity::class],
-    version = 3,
+    entities = [MessageEntity::class, ThreadSummaryEntity::class],
+    version = 4,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
 
     abstract fun messageDao(): MessageDao
 
-    abstract fun summaryDao(): SummaryDao
+    abstract fun threadSummaryDao(): ThreadSummaryDao
 
     companion object {
         private const val NAME = "localagent.db"
@@ -79,13 +79,37 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("DROP TABLE IF EXISTS `summaries`")
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `thread_summaries` (
+                      `thread_id` TEXT NOT NULL,
+                      `summary` TEXT NOT NULL,
+                      `key_points` TEXT NOT NULL,
+                      `action_required` INTEGER NOT NULL,
+                      `deadline` INTEGER,
+                      `category` TEXT NOT NULL,
+                      `urgency` TEXT NOT NULL,
+                      `model` TEXT NOT NULL,
+                      `created_at` INTEGER NOT NULL,
+                      `last_message_id` TEXT NOT NULL,
+                      `last_message_at` INTEGER NOT NULL,
+                      PRIMARY KEY(`thread_id`)
+                    )
+                    """.trimIndent(),
+                )
+            }
+        }
+
         fun build(context: Context): AppDatabase =
             Room.databaseBuilder(
                 context.applicationContext,
                 AppDatabase::class.java,
                 NAME,
             )
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                 .build()
     }
 }

@@ -1,6 +1,8 @@
 package com.yty.localagent.domain.summary
 
-import com.yty.localagent.data.db.SummaryEntity
+import android.provider.Telephony
+import com.yty.localagent.data.db.MessageEntity
+import com.yty.localagent.data.db.ThreadSummaryEntity
 
 enum class SummaryCategory(val wire: String) {
     WORK("work"),
@@ -27,7 +29,7 @@ enum class SummaryUrgency(val wire: String) {
     }
 }
 
-/** 模型/规则解析出的单条摘要，尚未落库。 */
+/** 模型/规则解析出的单个会话摘要，尚未落库。 */
 data class ParsedSummary(
     val summary: String,
     val keyPoints: List<String>,
@@ -35,30 +37,54 @@ data class ParsedSummary(
     val deadline: Long?,
     val category: SummaryCategory,
     val urgency: SummaryUrgency,
-    val suggestedReply: String,
 )
 
-/** UI 用的摘要视图模型，key_points 已经从 TEXT 拆成列表。 */
-data class MessageSummary(
-    val messageId: String,
+/** UI 用的会话摘要，key_points 已经从 TEXT 拆成列表。 */
+data class ThreadSummary(
+    val threadId: String,
     val summary: String,
     val keyPoints: List<String>,
     val actionRequired: Boolean,
     val deadline: Long?,
     val category: SummaryCategory,
     val urgency: SummaryUrgency,
-    val suggestedReply: String,
+    val lastMessageId: String,
 )
 
-fun SummaryEntity.toMessageSummary(): MessageSummary = MessageSummary(
-    messageId = messageId,
+/**
+ * 一个联系人的会话聚合。needsReply 表示最后一段是对方发的、还没被我的发送消息闭环；
+ * 已回复的会话仍然展示，但不再生成摘要。
+ */
+data class ConversationThread(
+    val threadId: String,
+    val address: String,
+    val messages: List<MessageEntity>,
+    val latestMessage: MessageEntity,
+    val latestInbound: MessageEntity?,
+    val latestOutbound: MessageEntity?,
+    val pendingInbound: List<MessageEntity>,
+    val needsReply: Boolean,
+    val summary: ThreadSummary?,
+) {
+    val summaryFresh: Boolean
+        get() = summary != null && summary.lastMessageId == latestMessage.id
+
+    val summaryVisible: Boolean
+        get() = needsReply && summaryFresh
+
+    val summaryPending: Boolean
+        get() = needsReply && !summaryFresh
+}
+
+fun ThreadSummaryEntity.toThreadSummary(): ThreadSummary = ThreadSummary(
+    threadId = threadId,
     summary = summary,
     keyPoints = keyPoints.split('\n').map { it.trim() }.filter { it.isNotEmpty() },
     actionRequired = actionRequired,
     deadline = deadline,
     category = SummaryCategory.fromWire(category),
     urgency = SummaryUrgency.fromWire(urgency),
-    suggestedReply = suggestedReply,
+    lastMessageId = lastMessageId,
 )
 
 data class SummaryRunResult(
@@ -68,3 +94,42 @@ data class SummaryRunResult(
     val cancelled: Boolean,
     val errorMessage: String? = null,
 )
+
+object ThreadGrouper {
+
+    fun group(
+        messages: List<MessageEntity>,
+        summaries: Map<String, ThreadSummaryEntity>,
+    ): List<ConversationThread> {
+        if (messages.isEmpty()) return emptyList()
+        return messages
+            .groupBy { message -> message.threadId.ifBlank { message.sender } }
+            .map { (threadId, threadMessages) ->
+                val sorted = threadMessages.sortedBy { it.receivedAt }
+                val latest = sorted.last()
+                val latestInbound = sorted.lastOrNull {
+                    it.type == Telephony.Sms.MESSAGE_TYPE_INBOX
+                }
+                val latestOutbound = sorted.lastOrNull {
+                    it.type == Telephony.Sms.MESSAGE_TYPE_SENT
+                }
+                val pendingInbound = sorted.filter { message ->
+                    message.type == Telephony.Sms.MESSAGE_TYPE_INBOX &&
+                        (latestOutbound == null || message.receivedAt > latestOutbound.receivedAt)
+                }
+                ConversationThread(
+                    threadId = threadId,
+                    address = latestInbound?.sender?.takeIf { it.isNotBlank() }
+                        ?: latest.sender,
+                    messages = sorted,
+                    latestMessage = latest,
+                    latestInbound = latestInbound,
+                    latestOutbound = latestOutbound,
+                    pendingInbound = pendingInbound,
+                    needsReply = pendingInbound.isNotEmpty(),
+                    summary = summaries[threadId]?.toThreadSummary(),
+                )
+            }
+            .sortedByDescending { it.latestMessage.receivedAt }
+    }
+}
