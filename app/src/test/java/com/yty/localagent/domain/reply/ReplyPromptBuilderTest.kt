@@ -27,6 +27,7 @@ class ReplyPromptBuilderTest {
         assertTrue(prompt.contains("正式"))
         assertTrue(prompt.contains("明天下午三点开会"))
         assertTrue(prompt.contains("请写一条回复"))
+        assertTrue(builder.generatePrompt(thread, ReplyTone.SHORT, "上一版").contains("不要与上一版逐字相同"))
     }
 
     @Test
@@ -40,7 +41,8 @@ class ReplyPromptBuilderTest {
 
         assertTrue(prompt.contains("好的，我尽量。"))
         assertTrue(prompt.contains("说我周四才能去"))
-        assertTrue(prompt.contains("只输出修改后的短信正文"))
+        assertTrue(prompt.contains("必须执行"))
+        assertTrue(prompt.contains("不能原样返回当前草稿"))
     }
 
     private fun message(id: String, type: Int, at: Long, body: String) = MessageEntity(

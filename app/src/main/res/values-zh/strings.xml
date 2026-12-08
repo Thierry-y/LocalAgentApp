@@ -193,4 +193,6 @@
     <string name="reply_dismiss">关闭</string>
     <string name="reply_loading">正在加载会话…</string>
     <string name="reply_thread">回复</string>
+    <string name="reply_generate_unchanged">模型又返回了上一版草稿，换个语气或说法再试。</string>
+    <string name="reply_revise_unchanged">模型没有改写草稿，请把修改要求写得更具体再试一次。</string>
 </resources>

@@ -15,6 +15,7 @@ import com.yty.localagent.data.sms.SendResult
 import com.yty.localagent.data.sms.SmsPermissions
 import com.yty.localagent.domain.reply.DraftReplyUseCase
 import com.yty.localagent.domain.reply.ReplyTone
+import com.yty.localagent.domain.reply.ReplyUnchangedException
 import com.yty.localagent.domain.summary.ConversationThread
 import java.security.MessageDigest
 import java.util.Locale
@@ -160,7 +161,11 @@ class ReplyViewModel(application: Application) : AndroidViewModel(application) {
                     _ui.update { it.copy(generating = false) }
                     return@launch
                 }
-                val draft = draftReplyUseCase.generate(thread, _ui.value.tone)
+                val draft = draftReplyUseCase.generate(
+                    thread = thread,
+                    tone = _ui.value.tone,
+                    previousDraft = _ui.value.draft.takeIf { it.isNotBlank() },
+                )
                 _ui.update {
                     it.copy(
                         generating = false,
@@ -169,6 +174,13 @@ class ReplyViewModel(application: Application) : AndroidViewModel(application) {
                 }
             } catch (e: CancellationException) {
                 throw e
+            } catch (e: ReplyUnchangedException) {
+                _ui.update {
+                    it.copy(
+                        generating = false,
+                        message = ReplyMessage(getString(R.string.reply_generate_unchanged), true),
+                    )
+                }
             } catch (e: Exception) {
                 _ui.update {
                     it.copy(
@@ -218,6 +230,13 @@ class ReplyViewModel(application: Application) : AndroidViewModel(application) {
                 }
             } catch (e: CancellationException) {
                 throw e
+            } catch (e: ReplyUnchangedException) {
+                _ui.update {
+                    it.copy(
+                        revising = false,
+                        message = ReplyMessage(getString(R.string.reply_revise_unchanged), true),
+                    )
+                }
             } catch (e: Exception) {
                 _ui.update {
                     it.copy(

@@ -160,6 +160,7 @@ class LocalLlm(context: Context) {
         responseFormat = ResponseFormat.json(schema),
         maxOutputTokens = maxOutputTokens,
         temperature = 0.2,
+        seed = 0,
     )
 
     /**
@@ -171,12 +172,14 @@ class LocalLlm(context: Context) {
         prompt: String,
         maxOutputTokens: Int = 256,
         temperature: Double = 0.3,
+        seed: Int = 0,
     ): String = sendBlocking(
         systemPrompt = systemPrompt,
         prompt = prompt,
         responseFormat = null,
         maxOutputTokens = maxOutputTokens,
         temperature = temperature,
+        seed = seed,
     )
 
     suspend fun generateJsonText(
@@ -196,13 +199,19 @@ class LocalLlm(context: Context) {
         responseFormat: ResponseFormat?,
         maxOutputTokens: Int,
         temperature: Double,
+        seed: Int,
     ): String = gate.withLock {
         val currentEngine = engine ?: error("Model is not loaded")
         withContext(dispatcher) {
             val conversation = currentEngine.createConversation(
                 ConversationConfig(
                     systemInstruction = Contents.of(systemPrompt),
-                    samplerConfig = SamplerConfig(topK = 40, topP = 0.95, temperature = temperature),
+                    samplerConfig = SamplerConfig(
+                        topK = 40,
+                        topP = 0.95,
+                        temperature = temperature,
+                        seed = seed,
+                    ),
                     maxOutputToken = maxOutputTokens,
                     enableResponseFormat = responseFormat != null,
                     thinkingConfig = ThinkingConfig(enableThinking = false),

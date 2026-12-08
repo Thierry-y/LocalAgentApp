@@ -19,13 +19,22 @@ class ReplyPromptBuilder {
         - 不要输出引号、Markdown、解释、标题或“回复：”前缀，只输出短信正文
     """.trimIndent()
 
-    fun generatePrompt(thread: ConversationThread, tone: ReplyTone): String = buildString {
+    fun generatePrompt(
+        thread: ConversationThread,
+        tone: ReplyTone,
+        previousDraft: String? = null,
+    ): String = buildString {
         appendLine(toneInstruction(tone))
         appendLine("联系人：${thread.address.ifBlank { "对方" }}")
         appendLine("最近对话：")
         contextMessages(thread).forEach { message ->
             val who = if (message.type == Telephony.Sms.MESSAGE_TYPE_SENT) "我" else "对方"
             appendLine("- ${formatDate(message.receivedAt)} $who：${truncate(message.body, 200)}")
+        }
+        if (!previousDraft.isNullOrBlank()) {
+            appendLine()
+            appendLine("这是重新生成。请换一种说法，不要与上一版逐字相同：")
+            appendLine(previousDraft.trim())
         }
         appendLine()
         appendLine("请写一条回复最后一条对方消息的短信。")
@@ -48,10 +57,12 @@ class ReplyPromptBuilder {
         appendLine("当前草稿：")
         appendLine(currentDraft.trim())
         appendLine()
-        appendLine("用户修改要求：")
+        appendLine("用户修改要求（必须执行，不能忽略）：")
         appendLine(instruction.trim())
         appendLine()
-        appendLine("请按用户要求修改草稿，保持上面的语气和事实约束。只输出修改后的短信正文，不要解释。")
+        appendLine("修改后的草稿必须体现上面的要求，不能原样返回当前草稿；")
+        appendLine("如果要求改变日期/语气/内容，必须替换掉冲突的旧内容。")
+        appendLine("保持上面的语气和事实约束，只输出修改后的短信正文，不要解释。")
     }
 
     private fun toneInstruction(tone: ReplyTone): String = when (tone) {
