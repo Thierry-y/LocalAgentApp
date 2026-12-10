@@ -2,6 +2,7 @@
 
 **项目**：LocalAgent — Android 端侧 AI 助理。用 LiteRT-LM 在手机上跑本地 LLM，做短信/Gmail 的摘要、回复，以及「给指定的人写封邮件」。
 **包名**：`com.yty.localagent` · **计划书**：[docs/litert-agent-plan.md](docs/litert-agent-plan.md)（方向变更先改计划书，再改代码）
+**当前进度**：M0–M3 已完成，M4 Gmail 未开始；接手先看计划书 §0 进度快照。
 
 ---
 
@@ -13,7 +14,7 @@
 
 | 事项 | 原因 |
 |---|---|
-| 下载 `.litertlm` 模型（0.6–2.6 GB） | 大文件、HuggingFace 可能要登录/接受 Gemma license，且不该占用 Agent 会话的带宽与磁盘 |
+| 下载 `.litertlm` 模型（0.6–3.5 GB） | 大文件、HuggingFace 可能要登录/接受 Gemma license，且不该占用 Agent 会话的带宽与磁盘 |
 | 创建 Google Cloud 项目 / 启用 Gmail API / 创建 Android OAuth client | 需要账号与同意屏，包名 + SHA-1 绑定只能人工操作 |
 | 真机授权与测试 | 「允许受限设置」、运行时权限弹窗、通知使用权、电池优化白名单、OAuth 同意屏、点确认按钮 |
 | OAuth 重登 | 测试模式下 refresh token 7 天过期，只有人能重新授权 |
@@ -228,9 +229,10 @@ git push origin main --tags
 |---|---|---|---|
 | 默认 | `Qwen3-0.6B.litertlm` | ~586 MB | litert-community/Qwen3-0.6B |
 | 均衡 | Gemma3-1B-IT | ~1005 MB | litert-community/Gemma3-1B-IT（需接受 license） |
-| 高质量 | `gemma-4-E2B-it.litertlm` | ~2583 MB | litert-community/gemma-4-E2B-it-litert-lm（需接受 license） |
+| 高质量（当前真机） | `gemma-4-E4B-it.litertlm` | ~3.5 GB | litert-community/gemma-4-E4B-it-litert-lm（需接受 license） |
+| 备选 | `gemma-4-E2B-it.litertlm` | ~2583 MB | litert-community/gemma-4-E2B-it-litert-lm（需接受 license） |
 
-M0 用 Qwen3-0.6B 只验证链路；M2 摘要质量验收前换 Gemma3-1B-IT 或 Gemma4-E2B。换模型不需要改推理代码，导入后在探针页切换即可。摘要缓存在 `thread_summaries` 表（按会话），换模型后点「清除摘要」再重新生成。M2 按会话聚合、只摘要未闭环会话，不生成建议回复（M3 再做）。分类用 prompt + `SummaryCategoryNormalizer` 校正生活类（包裹/保险/账单/医疗），验证码支持中英法。
+M0 用 Qwen3-0.6B 只验证链路；当前真机已用 Gemma4-E4B-IT（约 3.5 GB，GPU 加载约 10 s、PSS 约 1.29 GB），E2B 是更轻备选。换模型不需要改推理代码，导入后在探针页切换即可。摘要缓存在 `thread_summaries` 表（按会话），换模型后点「清除摘要」再重新生成。M2 按会话聚合、只摘要未闭环会话；M3 做回复草稿、编辑、模型改写和发送。分类用 prompt + `SummaryCategoryNormalizer` 校正生活类（包裹/保险/账单/医疗），验证码支持中英法。
 
 **API 不确定时的自查**（比翻文档快，且是当前安装版本的事实）：
 

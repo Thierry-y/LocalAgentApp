@@ -44,6 +44,16 @@ class SmsRepository(
     suspend fun importIncoming(messages: List<RawSms>): SmsImportResult =
         insert(messages, onProgress = { _, _ -> })
 
+    /**
+     * 打开回复页时补拉该联系人的完整 thread。初始导入只覆盖最近 90 天/2000 条，
+     * 老会话要靠这里补齐；重复消息仍由 raw_hash 去重。
+     */
+    suspend fun importThread(threadId: String): SmsImportResult = withContext(Dispatchers.IO) {
+        if (threadId.isBlank()) return@withContext SmsImportResult(0, 0)
+        val raw = reader.readThread(threadId, THREAD_LIMIT)
+        insert(raw, onProgress = { _, _ -> })
+    }
+
     suspend fun clearAll() = withContext(Dispatchers.IO) {
         writeMutex.withLock { dao.deleteAll() }
     }
@@ -74,6 +84,7 @@ class SmsRepository(
 
     private companion object {
         const val LIST_LIMIT = 2000
+        const val THREAD_LIMIT = 1_000
         const val INSERT_CHUNK = 200
         const val DAY_MILLIS = 24L * 60L * 60L * 1000L
     }

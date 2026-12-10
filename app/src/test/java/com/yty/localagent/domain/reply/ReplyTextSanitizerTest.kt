@@ -13,6 +13,13 @@ class ReplyTextSanitizerTest {
     }
 
     @Test
+    fun stripsSpeakerPrefixAndCornerQuotes() {
+        assertEquals("好的，我去取", ReplyTextSanitizer.sanitize("我：好的，我去取"))
+        assertEquals("收到", ReplyTextSanitizer.sanitize("答:「收到」"))
+        assertEquals("好的，我尽快去取", ReplyTextSanitizer.sanitize("「好的，我尽快去取」"))
+    }
+
+    @Test
     fun stripsCodeFence() {
         assertEquals("明天见", ReplyTextSanitizer.sanitize("```text\n明天见\n```"))
     }

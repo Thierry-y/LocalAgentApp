@@ -39,6 +39,39 @@ class SmsReader(context: Context) {
     }
 
     /**
+     * 打开某个会话时按需补拉该 thread 的历史。初始导入只有 90 天/2000 条，
+     * 老会话可能不在 Room 里；这里一次最多取 [limit] 条，避免大 thread 拖慢页面。
+     */
+    suspend fun readThread(threadId: String, limit: Int): List<RawSms> = withContext(Dispatchers.IO) {
+        if (threadId.isBlank() || limit <= 0) return@withContext emptyList()
+        val selection =
+            "${Telephony.Sms.THREAD_ID} = ? AND ${Telephony.Sms.BODY} IS NOT NULL " +
+                "AND ${Telephony.Sms.TYPE} != ${Telephony.Sms.MESSAGE_TYPE_DRAFT}"
+        val args = arrayOf(threadId)
+        val base = queryMessages(
+            uri = Telephony.Sms.CONTENT_URI,
+            selection = selection,
+            selectionArgs = args,
+            sortOrder = "${Telephony.Sms.DATE} DESC",
+            limit = limit,
+        )
+        val sent = runCatching {
+            queryMessages(
+                uri = Telephony.Sms.Sent.CONTENT_URI,
+                selection = selection,
+                selectionArgs = args,
+                sortOrder = "${Telephony.Sms.DATE} DESC",
+                limit = limit,
+            )
+        }.getOrDefault(emptyList())
+
+        (base + sent)
+            .distinctBy { it.rawHash }
+            .sortedBy { it.date }
+            .takeLast(limit)
+    }
+
+    /**
      * 向导里的「实测读取」：checkSelfPermission 为 true 但 provider 仍读不到，
      * 通常是 ROM 的二级开关没开。这里只数最近 90 天的条数，不读正文。
      */
@@ -62,6 +95,25 @@ class SmsReader(context: Context) {
     }
 
     private fun queryMessages(uri: Uri, sinceMillis: Long, limit: Int): List<RawSms> {
+        val selection =
+            "${Telephony.Sms.DATE} >= ? AND ${Telephony.Sms.BODY} IS NOT NULL " +
+                "AND ${Telephony.Sms.TYPE} != ${Telephony.Sms.MESSAGE_TYPE_DRAFT}"
+        return queryMessages(
+            uri = uri,
+            selection = selection,
+            selectionArgs = arrayOf(sinceMillis.toString()),
+            sortOrder = "${Telephony.Sms.DATE} DESC",
+            limit = limit,
+        )
+    }
+
+    private fun queryMessages(
+        uri: Uri,
+        selection: String,
+        selectionArgs: Array<String>,
+        sortOrder: String,
+        limit: Int,
+    ): List<RawSms> {
         val projection = arrayOf(
             Telephony.Sms._ID,
             Telephony.Sms.THREAD_ID,
@@ -71,17 +123,8 @@ class SmsReader(context: Context) {
             Telephony.Sms.TYPE,
             Telephony.Sms.READ,
         )
-        val selection =
-            "${Telephony.Sms.DATE} >= ? AND ${Telephony.Sms.BODY} IS NOT NULL " +
-                "AND ${Telephony.Sms.TYPE} != ${Telephony.Sms.MESSAGE_TYPE_DRAFT}"
         val cursor = try {
-            resolver.query(
-                uri,
-                projection,
-                selection,
-                arrayOf(sinceMillis.toString()),
-                "${Telephony.Sms.DATE} DESC",
-            )
+            resolver.query(uri, projection, selection, selectionArgs, sortOrder)
         } catch (e: SecurityException) {
             throw SmsAccessException("READ_SMS permission denied", e)
         } catch (e: Exception) {

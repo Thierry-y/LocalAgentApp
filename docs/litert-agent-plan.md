@@ -1,8 +1,51 @@
 # LocalAgent 实现计划：LiteRT-LM 本地「邮件/短信摘要 + 自动回复」助理
 
-> 状态：M3 代码与构建完成，待真机验收（生成/编辑/模型修改/发送闭环）；M2 已按会话和分类反馈收尾
+> 状态：M0–M3 已完成，M3 回复闭环已在真机跑通；回复 prompt 刚重构，短语气/场景示例待下一轮体验复测。下一步 M4 Gmail
 > 目标平台：Android，纯端侧推理（LiteRT-LM），不依赖云端 LLM
 > 相关文档：[LiteRT-LM Overview](https://developers.google.com/edge/litert-lm/overview) · [Android Kotlin 指南](https://developers.google.com/edge/litert-lm/android) · [litert-community 模型](https://huggingface.co/litert-community)
+
+---
+
+## 0. 进度快照（2026-12-10，接手先看这里）
+
+**当前状态：M0–M3 已完成，M4 未开始。** M3 的回复生成/编辑/发送闭环已在 K70 Pro 真机跑通；回复 prompt 刚完成「场景 few-shot + 同 thread 历史参考」重构，短语气和场景示例还需要下一轮体验复测。
+
+| 里程碑 | 状态 | 已验收/落地 |
+|---|---|---|
+| M0 探针 | ✅ 完成 | LiteRT-LM 0.20.1 + Kotlin 2.4.21；K70 Pro GPU/CPU 均能出中文，benchmark 有 tok/s；Qwen3-0.6B 仅冒烟 |
+| M1 短信采集 | ✅ 完成 | READ_SMS 向导、Room、首次 90 天/2000 条、进收件箱补 7 天、手动同步、含已发送；无 SMS_RECEIVED/ContentObserver；DB v1→v2 |
+| M2 摘要 | ✅ 完成 | 按 thread 聚合、只摘要未闭环会话、3 会话/批、缓存、规则预筛、分类/紧急度/待回复；DB v4；已按真机反馈收尾 |
+| M3 回复 | ✅ 核心闭环完成 | 三语气、可编辑、按指令改写、确认发送、SmsManager 分段 + sent 回执、send_log 闭环；DB v5；真机发送成功 |
+| M4 Gmail | ⏳ 未开始 | OAuth / 未读同步 / MIME / 回复 / 新邮件起草 |
+| M5 Agent | 未开始 | 工具循环 / 批量未读 / 设置 |
+| M6 打磨 | 未开始 | 模型管理 / 兼容性 / 合规 |
+
+**当前真机配置**：Redmi K70 Pro，`gemma-4-E4B-it.litertlm`（3.4 GB），GPU 加载约 10 s、PSS 约 1.29 GB，`maxNumTokens=4096`。0.6B 只保留链路冒烟。
+
+**最近完成（M3 体验修复）**：
+- 发完一条后新消息到达，回复页不再卡在「已发送」；旧草稿自动清空。
+- 重新生成/让模型修改不再固定同一 seed；原样返回会高温度重试，仍相同则提示。
+- 简短语气改为 2–10 字确认/短答，`ShortReplyGuard` 阻止复述原文。
+- 回复 prompt 重构：场景识别（快递/工作/家人/日常）+ 场景×语气 5 条 few-shot；`ReplyHistorySelector` 只取同 thread 历史；打开回复页按 thread 补拉最多 1000 条。
+
+**下一步（建议顺序）**：
+1. M3 最后体验复测：短语气不重复、场景示例不串事实、重新生成有变化、模型修改生效、发送回执闭环。
+2. M4：Gmail OAuth + 未读同步 + MIME + 回复/新邮件起草；先按 §5.3 工具层接口预留。
+3. M5/M6 按原计划。
+
+**构建与验证**：
+```bash
+GRADLE_USER_HOME="$PWD/.gradle-home" ANDROID_USER_HOME="$PWD/.android-home" \
+  ./gradlew clean :app:assembleDebug :app:lintDebug :app:testDebugUnitTest --no-daemon
+```
+当前这组命令通过；涉及短信/推理/UI 的改动仍需真机复测后更新本快照。
+
+**回滚锚点**：`pre-m0` / `pre-m1` / `pre-m2` / `pre-m3`；M3 逻辑在 `c6de853` 之后，当前 HEAD 见 `git log`。
+
+**给接手人的入口**：
+- 计划与决策：本文件 §5.2（回复）、§5.4（Room）、§5.5（短信）、§7（里程碑）、§9（决策）。
+- 关键代码：`ui/inbox`、`ui/reply`、`domain/summary`、`domain/reply`、`data/sms`、`core/llm`。
+- 约束与坑：`AGENTS.md`。
 
 ---
 
@@ -112,7 +155,7 @@ B 的真实代价（要接受再开工）：
 |---|---|---|---|---|
 | 轻量（M0 默认） | Qwen3-0.6B | 586 MB | 4–6 GB RAM 设备 | GPU 约 21 tok/s，中文可用，先跑通链路 |
 | 均衡（M2 起默认） | Gemma3-1B-IT | 1.0 GB | 6–8 GB RAM | 摘要质量更稳，GPU 约 24 tok/s |
-| 高质量 | Qwen2.5-1.5B / Gemma4-E2B | 1.6 / 2.6 GB | 8 GB+ RAM | 首次加载慢、内存占用大，仅作选项 |
+| 高质量 | Gemma4-E4B-IT（当前真机） / E2B | 3.5 / 2.6 GB | 8 GB+ RAM | E4B GPU 加载约 10 s，PSS 约 1.3 GB；E2B 更轻但未真机验收 |
 
 安装后按 `ActivityManager.isLowRamDevice` + 可用存储推荐档位；允许用户在设置里手动切换并下载。
 
@@ -127,9 +170,11 @@ B 的真实代价（要接受再开工）：
 | GPU | 3.51 s | 0.37 s | 141.4 tok/s | 17.8 tok/s |
 | CPU | 0.70 s | 1.10 s | 43.4 tok/s | 11.4 tok/s |
 
+**当前真机档位**：实际使用的是 `gemma-4-E4B-it.litertlm`（3.4 GB），不是 0.6B 冒烟档；GPU 加载约 10.1 s，进程 PSS 约 1.29 GB，`maxNumTokens` 仍为 4096。0.6B 只保留为链路冒烟。
+
 **模型能力与换档时机**：M0 只验证可行性，Qwen3-0.6B 的回答质量不足以支撑 M2 的摘要/回复验收。
 M1（短信采集 + Room + 权限向导）与模型无关，可以继续用 0.6B 做冒烟；**M2 质量验收前**把默认档位切到
-Gemma3-1B-IT（1.0 GB）或 Gemma4-E2B（2.6 GB）。当前 APK 已支持导入多个模型并在探针页切换，
+Gemma3-1B-IT（1.0 GB）或 Gemma4-E4B（3.5 GB，当前真机）/ E2B（2.6 GB，更轻的备选）。当前 APK 已支持导入多个模型并在探针页切换，
 换模型不需要改代码；需要写代码的是 M6 的下载/切档/删除管理。
 
 ---
@@ -241,11 +286,14 @@ System prompt 三条硬约束：
 2. **不得编造**日期、金额、承诺、人名；不确定的信息用 `[待确认]` 占位；
 3. 只复述线程里出现过的事实；验证码/银行/营销类**不生成回复**，直接标「无需回复」。
 
-三种语气各一套 few-shot（工作正式 / 生活友好 / 极简一行），另外支持用户给「意图提示」（例如「说我去不了」）。
+三种语气各一套 few-shot，并按最近消息识别快递 / 工作 / 家人 / 日常场景，只注入同场景的 5 条示例；5 条覆盖不同子场景（例如快递的驿站、派送、上门取件、改期、退回），同一 prompt 内不重复子场景。示例只示范语气和句式，prompt 显式要求不照抄示例里的时间、地点、物品、称呼。另外支持用户给「意图提示」（例如「说我去不了」）。
 
 **M3 实现落点**：
 
 - 会话卡片上的「回复」进入回复页；语气可选 简短 / 正式 / 友好，每个语气独立缓存当前草稿（本次进程内）。
+- `ReplyPromptBuilder` 用关键词给最近几条对方消息分场景（家人优先于快递/工作，避免「妈，快递到了」回成客服口吻），再按「场景 × 语气」注入 5 条子场景互不重复的 few-shot；识别不出时退回日常示例。
+- `ReplyHistorySelector` 只从**同一个 thread** 里挑历史：更早的相关消息最多 3 条 + 我以前发过的回复最多 2 条；不跨会话取示例，避免把别人的人名/称呼带进来。历史里出现「张总/李经理」这类称呼、数字、验证码、金额、卡号、地址、医疗信息时，要么要求最近对话里也出现，要么直接过滤；历史示例只学语气和长度，不整段复述。
+- 打开回复页时按 `thread_id` 从 provider 补拉该会话历史（最多 1000 条，按 `raw_hash` 去重），弥补初始导入只有 90 天/2000 条的限制；没有 `READ_SMS` 时静默回退到 Room 已有消息。
 - 草稿是可编辑的 `OutlinedTextField`；用户输入「修改要求」后点「按这个要求修改」，模型带上下文和当前草稿重写，只返回短信正文。
 - 发送前统一弹确认框，显示完整号码和正文；确认后 `SmsManager.divideMessage` + `sendMultipartTextMessage`，每段接 sent `PendingIntent`。
 - `send_log` 记录 sending/sent/failed 和每段回执计数；全部段落成功才把会话视为已回复，失败会保留会话并显示错误。
@@ -298,12 +346,13 @@ DB v2 迁移只清数据不改表结构：删除有 provider 对应行的旧广�
 
 **Manifest**
 
-M1 只声明/请求 `READ_SMS`；`SEND_SMS` 到 M3 发回复时再加，`RECEIVE_SMS` 随实时监听一起推迟。
+M1 声明/请求 `READ_SMS`；M3 已加 `SEND_SMS` 并在回复页按需请求；`RECEIVE_SMS` 随实时监听一起推迟。
 
 ```xml
 <uses-permission android:name="android.permission.READ_SMS"/>
 <uses-feature android:name="android.hardware.telephony" android:required="false"/>
-<!-- M3: SEND_SMS；需要双卡切换时再补 READ_PHONE_STATE，MVP 用系统默认订阅 -->
+<uses-permission android:name="android.permission.SEND_SMS"/>
+<!-- 已加 SEND_SMS；需要双卡切换时再补 READ_PHONE_STATE，MVP 用系统默认订阅 -->
 ```
 
 **权限引导（每台设备一次性，必须做成可诊断的向导，而不是一句「权限未授予」）**
@@ -402,10 +451,10 @@ M1 只声明/请求 `READ_SMS`；`SEND_SMS` 到 M3 发回复时再加，`RECEIVE
 | 阶段 | 内容 | 验收标准 | 估时 |
 |---|---|---|---|
 | **M0 探针（已完成）** | 升 Kotlin 2.4.21、加依赖/manifest、模型导入与 SHA-256 校验、`Engine` 加载、一条流式输出 | 真机（一台 GPU、一台 CPU-only）能输出中文且 `BenchmarkInfo` 有 tokens/s | 0.5–1 d |
-| **M1 采集（调整后待复测）** | `READ_SMS` 权限向导（请求为主，受限设置/ROM 开关做排查）+ 首次导入 + 按需补拉 + 已发送/收件箱列表 + Room | 真机拿到历史短信（含已发送）；手动同步能拉到新短信；拒绝时向导能指到具体一步 | 3–4 d |
-| **M2 摘要（调整后待复测）** | 按会话聚合、只摘要未闭环会话、批量、缓存、规则预筛、Inbox 会话卡片（分类/紧急度/待回复） | 20 条真实样本 summary 可读率 ≥ 90%，JSON 解析失败率 < 5% | 2 d |
-| **M3 短信回复（代码完成，待真机）** | 三种语气草稿、用户编辑、让模型按需求修改、确认发送、`SmsManager` 分段发送 + sent 回执、`send_log` 闭环 | 能对短信完成一次「生成→改→发」闭环，失败有明确原因 | 2–3 d |
-| **M4 Gmail** | OAuth 登录与令牌管理、未读同步与 MIME 解析、回复、**新邮件起草 + 收件人解析 + 发送** | 说「给张伟写封邮件说周四会议改周五」能走完 候选确认→草稿→发送；token 过期能自动引导重登 | 3–4 d |
+| **M1 采集（已完成）** | `READ_SMS` 权限向导（请求为主，受限设置/ROM 开关做排查）+ 首次导入 + 按需补拉 + 已发送/收件箱列表 + Room | 真机拿到历史短信（含已发送）；手动同步能拉到新短信；拒绝时向导能指到具体一步 | 3–4 d |
+| **M2 摘要（已完成）** | 按会话聚合、只摘要未闭环会话、批量、缓存、规则预筛、Inbox 会话卡片（分类/紧急度/待回复） | 20 条真实样本 summary 可读率 ≥ 90%，JSON 解析失败率 < 5% | 2 d |
+| **M3 短信回复（已完成；prompt 重构待体验复测）** | 三种语气草稿、用户编辑、让模型按需求修改、确认发送、`SmsManager` 分段发送 + sent 回执、`send_log` 闭环 | 能对短信完成一次「生成→改→发」闭环，失败有明确原因 | 2–3 d |
+| **M4 Gmail（待开始）** | OAuth 登录与令牌管理、未读同步与 MIME 解析、回复、**新邮件起草 + 收件人解析 + 发送** | 说「给张伟写封邮件说周四会议改周五」能走完 候选确认→草稿→发送；token 过期能自动引导重登 | 3–4 d |
 | **M5 Agent** | 工具循环、批量处理未读、规则预筛（验证码/垃圾）、设置页（模型/后端/自动发送开关） | 「帮我处理今天的未读」一句话跑通 | 3 d |
 | **M6 打磨** | 模型管理（多档下载/切换/删除）、GPU 兼容名单与降级、性能与电量、隐私说明、上架合规 | 4 款不同 SoC 真机不崩；APK + 模型流程可交付 | 3 d |
 
@@ -439,8 +488,8 @@ MVP = M0–M4（约 11–14 个工作日）；完整 Agent ≈ 19 个工作日�
 - **短信 = 全量 `READ_SMS` + `SEND_SMS`**，因为需要读历史、给指定联系人发消息；接受每台设备的受限权限引导与自建短信库。
 - **收件人解析 = 本地缓存 + 近期通信人**，不申请 `READ_CONTACTS`；首次给陌生人发信走手输并记住。
 - **推理全部端侧**，Gmail 只是数据与投递通道。
-- **模型档位**：M0 用 Qwen3-0.6B 验证链路；M2 摘要质量验收前换 Gemma3-1B-IT 或 Gemma4-E2B，
-  0.6B 保留为冒烟测试档。换模型是数据/配置层面的动作，不需要改推理代码。
+- **模型档位**：M0 用 Qwen3-0.6B 验证链路；当前真机使用 Gemma4-E4B-IT（3.5 GB），
+  E2B（2.6 GB）作为更轻的备选，0.6B 保留为冒烟测试档。换模型是数据/配置层面的动作，不需要改推理代码。
 - **短信同步方式**：M1 按需拉取（进收件箱补 7 天 + 手动同步），不做 `SMS_RECEIVED` / `ContentObserver` 后台监听；
   实时入口推迟到 M5 重新评估。M1 只请求 `READ_SMS`，`SEND_SMS` 到 M3 再加。
 - **摘要单位**：M2 按会话（thread）而不是按单条消息；只处理最后一条来自对方、尚未回复的会话。

@@ -92,6 +92,17 @@ class ReplyViewModel(application: Application) : AndroidViewModel(application) {
             canSend = SmsPermissions.state(getApplication()).canSend,
         )
 
+        viewModelScope.launch {
+            // 初始导入只有 90 天/2000 条；打开会话时补齐这个 thread 的旧消息。
+            // 没有 READ_SMS 或被 ROM 限制时静默失败，继续用 Room 里已有的部分。
+            try {
+                smsRepository.importThread(threadId)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // 历史补拉失败不影响回复页；Room 里已有的消息仍然可用。
+            }
+        }
         threadJob = viewModelScope.launch {
             smsRepository.observeThread(threadId).collect { messages ->
                 val previousInboundId = _ui.value.thread?.latestInbound?.id
