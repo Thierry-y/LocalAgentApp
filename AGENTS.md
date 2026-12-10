@@ -2,7 +2,7 @@
 
 **项目**：LocalAgent — Android 端侧 AI 助理。用 LiteRT-LM 在手机上跑本地 LLM，做短信/Gmail 的摘要、回复，以及「给指定的人写封邮件」。
 **包名**：`com.yty.localagent` · **计划书**：[docs/litert-agent-plan.md](docs/litert-agent-plan.md)（方向变更先改计划书，再改代码）
-**当前进度**：M0–M3 已完成，M4 Gmail 未开始；接手先看计划书 §0 进度快照。
+**当前进度**：M0–M3 已完成；M4 Gmail 代码完成（构建/单测/lint 通过），等待人工配置 Google OAuth client 与真机验收。接手先看计划书 §0 和 `docs/m4-gmail-handoff.md`。
 
 ---
 
@@ -84,6 +84,12 @@
 - **Compose 生命周期依赖 ≥ 2.10**：`collectAsStateWithLifecycle`、`viewModel()` 需要 `lifecycle-runtime-compose` / `lifecycle-viewmodel-compose`。
 - **Room + KSP**：Room 2.8.5 + KSP 2.3.15 已在 AGP 9.5.3 / Kotlin 2.4.21 下验证；schema 导出到 `app/schemas/`，加字段前先看它。
 - **`allowBackup` 必须是 `false`**：本地库里会存短信正文。
+- **Gmail OAuth client ID 是构建期输入**：`local.properties` 的 `gmail.clientId=…apps.googleusercontent.com`
+  （或 `GMAIL_CLIENT_ID` 环境变量）→ BuildConfig + manifest 的 `appAuthRedirectScheme`。Android client
+  绑定包名 + 签名 SHA-1，改完必须重新安装 APK。没配置时 App 可编译，Gmail 页会提示未配置。
+- **Gmail token**：AppAuth `AuthState` 经 Android Keystore AES-256-GCM 加密后存 SharedPreferences；
+  不要改成普通 prefs，也不要把 token 写日志。
+- **Gmail 表**：`gmail_messages` / `recipients`（DB v6），不要复用短信 `messages` 表。
 - **短信权限**：M1 读历史要 `READ_SMS`；M3 发回复再请求 `SEND_SMS`；`RECEIVE_SMS` 随实时监听一起推迟（按需拉取）。K70 Pro 实测直接请求即可，受限设置只作为被拒后的排查入口。
 
 ---
@@ -113,6 +119,10 @@
 | `Unable to create debug keystore in /home/<user>/.android` | 家目录只读，签名要写 `~/.android` | 见 §5 的 `ANDROID_USER_HOME` |
 | 构建报找不到 Gradle 发行版 | wrapper 要往 `~/.gradle/wrapper` 写锁 | 同上，换 `GRADLE_USER_HOME` |
 | IDE 配置出现在 diff 里 | Android Studio 自动改 `.idea/` | 不要提交 `.idea/` 变更 |
+| Gmail 登录报 `redirect_uri_mismatch` / `invalid_client` | OAuth client 不是 Android 类型，或包名/SHA-1 与安装的 APK 不一致 | 核对 `com.yty.localagent` + 实际 APK 签名；用 `apksigner verify --print-certs` |
+| Gmail 同步报 401 或 `invalid_grant` | Testing 模式 refresh token 7 天过期/被撤销，或换了 client | Account → Sign out 后重登；网络错误不要清 token |
+| Gmail 列表有邮件但正文为空 | 邮件只有附件/HTML 解析失败 | 已回退 `snippet`；需要正文时改进 `GmailMimeParser`，不要猜 |
+| 首次给陌生人写邮件解析不出收件人 | 设计上不读通讯录 | 让用户手输完整地址，发送后写入 `recipients` 缓存 |
 
 ---
 
@@ -222,6 +232,8 @@ git push origin main --tags
 | Room / KSP | 2.8.5 / 2.3.15（KSP 2.3 起与 Kotlin 版本解耦） |
 | 打包 ABI | `arm64-v8a` / `x86_64`（AAR 只有这两个） |
 | Gmail scope | `gmail.readonly` + `gmail.compose` |
+| Gmail OAuth client | `local.properties` 的 `gmail.clientId`；redirect `com.googleusercontent.apps.<id>:/oauth2redirect` |
+| Gmail 库 | AppAuth 0.11.1；token Keystore AES-GCM；DB v6 |
 
 **模型清单**
 
@@ -232,7 +244,7 @@ git push origin main --tags
 | 高质量（当前真机） | `gemma-4-E4B-it.litertlm` | ~3.5 GB | litert-community/gemma-4-E4B-it-litert-lm（需接受 license） |
 | 备选 | `gemma-4-E2B-it.litertlm` | ~2583 MB | litert-community/gemma-4-E2B-it-litert-lm（需接受 license） |
 
-M0 用 Qwen3-0.6B 只验证链路；当前真机已用 Gemma4-E4B-IT（约 3.5 GB，GPU 加载约 10 s、PSS 约 1.29 GB），E2B 是更轻备选。换模型不需要改推理代码，导入后在探针页切换即可。摘要缓存在 `thread_summaries` 表（按会话），换模型后点「清除摘要」再重新生成。M2 按会话聚合、只摘要未闭环会话；M3 做回复草稿、编辑、模型改写和发送。分类用 prompt + `SummaryCategoryNormalizer` 校正生活类（包裹/保险/账单/医疗），验证码支持中英法。
+M0 用 Qwen3-0.6B 只验证链路；当前真机已用 Gemma4-E4B-IT（约 3.5 GB，GPU 加载约 10 s、PSS 约 1.29 GB），E2B 是更轻备选。换模型不需要改推理代码，导入后在探针页切换即可。**M4 Gmail 不需要下载新模型**，现有模型只用于生成邮件正文/回复。摘要缓存在 `thread_summaries` 表（按会话），换模型后点「清除摘要」再重新生成。M2 按会话聚合、只摘要未闭环会话；M3 做回复草稿、编辑、模型改写和发送。分类用 prompt + `SummaryCategoryNormalizer` 校正生活类（包裹/保险/账单/医疗），验证码支持中英法。
 
 **API 不确定时的自查**（比翻文档快，且是当前安装版本的事实）：
 

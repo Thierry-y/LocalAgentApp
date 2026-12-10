@@ -4,7 +4,7 @@ Android 端侧 AI 助理：本地 LiteRT-LM 模型读短信（后续 Gmail），
 
 ## 当前进度
 
-**M0–M3 已完成，M4 Gmail 未开始。** 详细的验收记录、决策和坑都在 [docs/litert-agent-plan.md](docs/litert-agent-plan.md) §0 和 §5。
+**M0–M3 已完成；M4 Gmail 代码完成，等待 OAuth client 配置与真机验收。** 详细的验收记录、决策和坑都在 [docs/litert-agent-plan.md](docs/litert-agent-plan.md) §0 和 §5，人工操作见 [docs/m4-gmail-handoff.md](docs/m4-gmail-handoff.md)。
 
 | 阶段 | 状态 | 内容 |
 |---|---|---|
@@ -12,9 +12,9 @@ Android 端侧 AI 助理：本地 LiteRT-LM 模型读短信（后续 Gmail），
 | M1 | ✅ | READ_SMS、Room、历史短信 + 已发送、按需同步、无后台监听 |
 | M2 | ✅ | 按会话摘要、只处理未回复会话、分类/紧急度、摘要缓存 |
 | M3 | ✅ 核心闭环 | 三语气回复、可编辑、按指令改写、确认发送、分段 + sent 回执 |
-| M4 | ⏳ | Gmail OAuth、未读同步、MIME、回复/新邮件起草 |
+| M4 | 🟡 代码完成 | Gmail OAuth、未读同步、MIME、回复/新邮件起草 + 收件人解析 + 发送 |
 
-M3 的回复 prompt 刚重构为「场景 few-shot + 同 thread 历史参考」，短语气和场景示例还需要最后一轮真机体验复测。
+M3 的回复 prompt 已重构为「场景 few-shot + 同 thread 历史参考」。M4 需要一个 Google Cloud Android OAuth client：在 `local.properties` 写 `gmail.clientId=…apps.googleusercontent.com` 后重新构建安装；具体步骤见交接文档。
 
 ## 快速开始
 
@@ -40,11 +40,14 @@ APK：`app/build/outputs/apk/debug/app-debug.apk`。
 app/src/main/java/com/yty/localagent/
   core/llm/          LiteRT-LM 生命周期、流式/结构化/文本生成
   data/sms/          短信 provider 读取、发送、权限
-  data/db/           Room（messages / thread_summaries / send_log，DB v5）
+  data/gmail/        Gmail OAuth/token、REST 客户端、MIME、未读同步、收件人解析
+  data/db/           Room（messages / thread_summaries / send_log / gmail_messages / recipients，DB v6）
   domain/summary/    会话聚合、摘要 prompt/解析/规则兜底
   domain/reply/      回复 prompt、场景/历史选择、短回复 guard、发送用例
+  domain/mail/       邮件意图解析、正文 prompt、清洗、邮件 schema
   ui/inbox/          收件箱、摘要卡片、权限向导
   ui/reply/          语气选择、草稿编辑、模型修改、确认发送
+  ui/gmail/          未读列表、邮件详情/回复、一句话写邮件、账号与隐私
 ```
 
 ## 文档
@@ -58,4 +61,6 @@ app/src/main/java/com/yty/localagent/
 - 发送只有 `sent` 回执，没有 delivery receipt；回执异常时状态可能停在「正在发送」。
 - 回复草稿只在 ViewModel 内存中，进程被杀会丢；已发送正文保存在 `send_log`。
 - 双卡默认用系统默认订阅，暂未做 SIM 选择。
-- 模型下载/切换管理在 M6；当前需手动导入。
+- 模型下载/切换管理在 M6；当前需手动导入。M4 不需要新模型。
+- Gmail 只同步最近 3 天、最多 20 封未读；不做 history 增量、附件、HTML 发信和多人收件。
+- Gmail 收件人只来自本地缓存 + 近期往来，不读通讯录；第一次给陌生人发信需手输完整邮箱。
