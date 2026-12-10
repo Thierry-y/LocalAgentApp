@@ -64,6 +64,7 @@ import java.util.Date
 @Composable
 fun InboxScreen(
     onOpenProbe: () -> Unit,
+    onOpenGmail: () -> Unit,
     onOpenReply: (String) -> Unit,
     viewModel: InboxViewModel = viewModel(),
 ) {
@@ -96,6 +97,9 @@ fun InboxScreen(
                 actions = {
                     TextButton(onClick = { showPermissionWizard = true }) {
                         Text(stringResource(R.string.inbox_permissions))
+                    }
+                    TextButton(onClick = onOpenGmail) {
+                        Text(stringResource(R.string.inbox_open_gmail))
                     }
                     TextButton(onClick = onOpenProbe) {
                         Text(stringResource(R.string.inbox_open_probe))

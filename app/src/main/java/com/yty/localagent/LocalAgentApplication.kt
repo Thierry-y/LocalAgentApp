@@ -7,9 +7,15 @@ import com.yty.localagent.core.llm.ModelStore
 import com.yty.localagent.data.db.AppDatabase
 import com.yty.localagent.data.db.SendLogRepository
 import com.yty.localagent.data.db.ThreadSummaryRepository
+import com.yty.localagent.data.gmail.GmailApi
+import com.yty.localagent.data.gmail.GmailAuthManager
+import com.yty.localagent.data.gmail.GmailCredentialStore
+import com.yty.localagent.data.gmail.GmailRepository
+import com.yty.localagent.data.gmail.RecipientRepository
 import com.yty.localagent.data.sms.SmsReader
 import com.yty.localagent.data.sms.SmsRepository
 import com.yty.localagent.data.sms.SmsSender
+import com.yty.localagent.domain.mail.ComposeEmailUseCase
 import com.yty.localagent.domain.reply.DraftReplyUseCase
 import com.yty.localagent.domain.summary.SummarizeUseCase
 import kotlinx.coroutines.CoroutineScope
@@ -37,6 +43,23 @@ class AppContainer(context: Context) {
     val sendLogRepository = SendLogRepository(database.sendLogDao())
     val smsSender = SmsSender(context, sendLogRepository)
     val draftReplyUseCase = DraftReplyUseCase(localLlm)
+
+    // M4：Gmail。token 存 Keystore 加密的 SharedPreferences，明文邮件正文只进 Room。
+    val gmailCredentials = GmailCredentialStore(context)
+    val gmailAuth = GmailAuthManager(context)
+    val gmailApi = GmailApi()
+    val gmailRepository = GmailRepository(
+        auth = gmailAuth,
+        api = gmailApi,
+        dao = database.gmailMessageDao(),
+        credentials = gmailCredentials,
+    )
+    val recipientRepository = RecipientRepository(
+        recipientDao = database.recipientDao(),
+        gmailDao = database.gmailMessageDao(),
+        messageDao = database.messageDao(),
+    )
+    val composeEmailUseCase = ComposeEmailUseCase(localLlm)
 }
 
 class LocalAgentApplication : Application() {

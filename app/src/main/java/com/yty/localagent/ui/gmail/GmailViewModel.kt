@@ -1,0 +1,736 @@
+package com.yty.localagent.ui.gmail
+
+import android.app.Application
+import android.content.Intent
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.yty.localagent.LocalAgentApplication
+import com.yty.localagent.R
+import com.yty.localagent.core.llm.BackendKind
+import com.yty.localagent.core.llm.LlmState
+import com.yty.localagent.data.db.GmailMessageEntity
+import com.yty.localagent.data.gmail.GmailApiException
+import com.yty.localagent.data.gmail.GmailAuthException
+import com.yty.localagent.data.gmail.GmailAuthState
+import com.yty.localagent.data.gmail.GmailOAuthConfig
+import com.yty.localagent.data.gmail.MailAddressParser
+import com.yty.localagent.data.gmail.RecipientCandidate
+import com.yty.localagent.domain.mail.EmailDraftException
+import com.yty.localagent.domain.mail.EmailPlan
+import com.yty.localagent.domain.mail.EmailTone
+import java.text.DateFormat
+import java.util.Date
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+data class GmailUiMessage(val text: String, val isError: Boolean)
+
+enum class GmailTab { UNREAD, COMPOSE, ACCOUNT }
+
+data class GmailUiState(
+    val auth: GmailAuthState = GmailAuthState.Disconnected,
+    val tab: GmailTab = GmailTab.UNREAD,
+    val messages: List<GmailMessageEntity> = emptyList(),
+    val unreadCount: Int = 0,
+    val totalCount: Int = 0,
+    val lastSyncAt: Long? = null,
+    val syncing: Boolean = false,
+    val opened: GmailMessageEntity? = null,
+    val llm: LlmState = LlmState.Idle,
+    val info: GmailUiMessage? = null,
+    val error: GmailUiMessage? = null,
+    val clientId: String = GmailOAuthConfig.clientId,
+    val redirectUri: String = GmailOAuthConfig.redirectUri.toString(),
+    // Compose
+    val instruction: String = "",
+    val recipientQuery: String = "",
+    val plan: EmailPlan? = null,
+    val candidates: List<RecipientCandidate> = emptyList(),
+    val selectedRecipient: RecipientCandidate? = null,
+    val manualAddress: String = "",
+    val subject: String = "",
+    val body: String = "",
+    val tone: EmailTone = EmailTone.FORMAL,
+    val planning: Boolean = false,
+    val writing: Boolean = false,
+    val sending: Boolean = false,
+    val savedDraftId: String? = null,
+    val composeSent: Boolean = false,
+    // Reply inside the opened message
+    val replyInstruction: String = "",
+    val replyBody: String = "",
+    val replyTone: EmailTone = EmailTone.FORMAL,
+    val replyGenerating: Boolean = false,
+    val replySending: Boolean = false,
+    val replySent: Boolean = false,
+) {
+    val configured: Boolean get() = auth !is GmailAuthState.NotConfigured
+    val signedIn: Boolean get() = auth is GmailAuthState.Connected
+
+    val recipientAddress: String?
+        get() = selectedRecipient?.address
+            ?: manualAddress.trim().takeIf { MailAddressParser.isEmail(it) }
+
+    val recipientLabel: String?
+        get() = selectedRecipient?.displayName
+            ?: plan?.recipientQuery?.takeIf { it.isNotBlank() && !MailAddressParser.isEmail(it) }
+
+    val canSend: Boolean
+        get() = recipientAddress != null && subject.isNotBlank() &&
+            body.isNotBlank() && !sending && !composeSent
+
+    val busy: Boolean
+        get() = planning || writing || sending || replyGenerating || replySending || syncing
+}
+
+/**
+ * Gmail 页面的唯一状态源。UI 只读 StateFlow；发信前必须经过确认对话框，
+ * 这里不做「自动发送」，只负责把草稿/发送结果落回状态。
+ */
+class GmailViewModel(application: Application) : AndroidViewModel(application) {
+
+    private val container = (application as LocalAgentApplication).container
+    private val repository = container.gmailRepository
+    private val recipientRepository = container.recipientRepository
+    private val composeUseCase = container.composeEmailUseCase
+    private val auth = container.gmailAuth
+    private val localLlm = container.localLlm
+    private val modelStore = container.modelStore
+
+    private val _ui = MutableStateFlow(
+        GmailUiState(
+            auth = auth.state.value,
+            lastSyncAt = repository.lastSyncAt.takeIf { it > 0 },
+        ),
+    )
+    val ui: StateFlow<GmailUiState> = _ui.asStateFlow()
+
+    private var detailJob: Job? = null
+    private var autoSyncDone = false
+
+    init {
+        viewModelScope.launch {
+            repository.messages.collect { messages ->
+                _ui.update { it.copy(messages = messages) }
+            }
+        }
+        viewModelScope.launch {
+            repository.unreadCount.collect { count -> _ui.update { it.copy(unreadCount = count) } }
+        }
+        viewModelScope.launch {
+            repository.totalCount.collect { count -> _ui.update { it.copy(totalCount = count) } }
+        }
+        viewModelScope.launch {
+            localLlm.state.collect { state -> _ui.update { it.copy(llm = state) } }
+        }
+        viewModelScope.launch {
+            auth.state.collect { state ->
+                val wasSignedIn = _ui.value.signedIn
+                _ui.update { it.copy(auth = state) }
+                if (state is GmailAuthState.Connected && (!wasSignedIn || !autoSyncDone)) {
+                    autoSyncDone = true
+                    sync()
+                }
+            }
+        }
+    }
+
+    fun setTab(tab: GmailTab) {
+        _ui.update { it.copy(tab = tab) }
+    }
+
+    fun startLogin(): Intent? = runCatching { auth.authorizationIntent() }
+        .onFailure {
+            auth.cancelAuthorization()
+            showError(it)
+        }
+        .getOrNull()
+
+    fun onAuthResult(intent: Intent?) {
+        if (intent == null) {
+            auth.cancelAuthorization()
+            return
+        }
+        viewModelScope.launch {
+            _ui.update { it.copy(syncing = true) }
+            try {
+                auth.completeAuthorization(intent)
+                val email = (auth.state.value as? GmailAuthState.Connected)?.email.orEmpty()
+                _ui.update {
+                    it.copy(info = GmailUiMessage(getString(R.string.gmail_connected, email), false))
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                showError(e)
+            } finally {
+                _ui.update { it.copy(syncing = false) }
+            }
+            if (_ui.value.signedIn) sync()
+        }
+    }
+
+    fun sync() {
+        if (_ui.value.syncing) return
+        if (!_ui.value.signedIn) {
+            showError(GmailAuthException("Sign in to Gmail first."))
+            return
+        }
+        _ui.update { it.copy(syncing = true, error = null) }
+        viewModelScope.launch {
+            try {
+                val result = repository.syncUnread()
+                _ui.update {
+                    it.copy(
+                        syncing = false,
+                        lastSyncAt = repository.lastSyncAt.takeIf { at -> at > 0 },
+                        info = GmailUiMessage(
+                            getString(
+                                R.string.gmail_sync_result,
+                                result.unreadFound,
+                                result.fetched,
+                                result.inserted,
+                            ),
+                            false,
+                        ),
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _ui.update { it.copy(syncing = false) }
+                showError(e)
+            }
+        }
+    }
+
+    fun openMessage(id: String) {
+        detailJob?.cancel()
+        val fromList = _ui.value.messages.firstOrNull { it.id == id }
+        _ui.update {
+            it.copy(
+                opened = fromList,
+                tab = GmailTab.UNREAD,
+                replyInstruction = "",
+                replyBody = "",
+                replyTone = EmailTone.FORMAL,
+                replySent = false,
+                replyGenerating = false,
+                replySending = false,
+                error = null,
+            )
+        }
+        detailJob = viewModelScope.launch {
+            repository.observeMessage(id).collect { entity ->
+                if (entity != null) _ui.update { it.copy(opened = entity) }
+            }
+        }
+        viewModelScope.launch { runCatching { repository.markRead(id) } }
+    }
+
+    fun closeMessage() {
+        detailJob?.cancel()
+        detailJob = null
+        _ui.update {
+            it.copy(
+                opened = null,
+                replyInstruction = "",
+                replyBody = "",
+                replySent = false,
+                info = null,
+            )
+        }
+    }
+
+    fun updateInstruction(value: String) {
+        _ui.update { it.copy(instruction = value, composeSent = false) }
+    }
+
+    fun updateRecipientQuery(value: String) {
+        _ui.update {
+            it.copy(
+                recipientQuery = value,
+                selectedRecipient = null,
+                manualAddress = if (MailAddressParser.isEmail(value)) value.trim() else it.manualAddress,
+                savedDraftId = null,
+                composeSent = false,
+            )
+        }
+    }
+
+    fun findRecipients() {
+        val state = _ui.value
+        if (state.planning || state.writing) return
+        val query = state.recipientQuery.trim()
+        if (query.isEmpty()) {
+            showInfo(getString(R.string.gmail_need_recipient))
+            return
+        }
+        viewModelScope.launch {
+            val candidates = resolveEmailCandidates(query)
+            val auto = candidates.singleOrNull()
+            _ui.update {
+                it.copy(
+                    candidates = candidates,
+                    selectedRecipient = auto,
+                    manualAddress = if (auto == null && MailAddressParser.isEmail(query)) query else "",
+                )
+            }
+        }
+    }
+
+    fun selectRecipient(candidate: RecipientCandidate) {
+        _ui.update {
+            it.copy(
+                selectedRecipient = candidate,
+                manualAddress = "",
+                savedDraftId = null,
+                composeSent = false,
+            )
+        }
+    }
+
+    fun clearRecipientSelection() {
+        _ui.update { it.copy(selectedRecipient = null) }
+    }
+
+    fun updateManualAddress(value: String) {
+        _ui.update {
+            it.copy(
+                manualAddress = value,
+                selectedRecipient = null,
+                savedDraftId = null,
+                composeSent = false,
+            )
+        }
+    }
+
+    fun updateSubject(value: String) {
+        _ui.update { it.copy(subject = value, savedDraftId = null, composeSent = false) }
+    }
+
+    fun updateBody(value: String) {
+        _ui.update { it.copy(body = value, savedDraftId = null, composeSent = false) }
+    }
+
+    fun setTone(tone: EmailTone) {
+        _ui.update { it.copy(tone = tone, savedDraftId = null, composeSent = false) }
+    }
+
+    /** 不依赖模型的手动写信入口：模型不可用或解析失败时仍然能发邮件。 */
+    fun startManualCompose() {
+        if (_ui.value.planning || _ui.value.writing) return
+        _ui.update {
+            it.copy(
+                plan = EmailPlan(
+                    recipientQuery = "",
+                    subject = "",
+                    intent = it.instruction.trim(),
+                    tone = EmailTone.FORMAL,
+                ),
+                subject = "",
+                body = "",
+                recipientQuery = "",
+                candidates = emptyList(),
+                selectedRecipient = null,
+                manualAddress = "",
+                savedDraftId = null,
+                composeSent = false,
+                error = null,
+            )
+        }
+    }
+
+    /**
+     * 两段式：先让模型拆出收件人/主题/意图，再生成正文。收件人由本地缓存命中，
+     * 命中多个时只展示候选，不自动任选。
+     */
+    fun composeFromInstruction() {
+        val instruction = _ui.value.instruction.trim()
+        if (instruction.isEmpty()) {
+            showInfo(getString(R.string.gmail_need_instruction))
+            return
+        }
+        if (_ui.value.planning || _ui.value.writing) return
+
+        _ui.update {
+            it.copy(
+                planning = true,
+                writing = false,
+                info = null,
+                error = null,
+                plan = null,
+                candidates = emptyList(),
+                selectedRecipient = null,
+                manualAddress = "",
+                subject = "",
+                body = "",
+                savedDraftId = null,
+                composeSent = false,
+            )
+        }
+        viewModelScope.launch {
+            try {
+                if (!ensureModel()) return@launch
+                val plan = composeUseCase.plan(instruction)
+                _ui.update {
+                    it.copy(
+                        plan = plan,
+                        recipientQuery = plan.recipientQuery,
+                        subject = plan.subject,
+                        tone = plan.tone,
+                        planning = false,
+                        writing = true,
+                    )
+                }
+                val candidates = if (plan.recipientQuery.isBlank()) {
+                    emptyList()
+                } else {
+                    resolveEmailCandidates(plan.recipientQuery)
+                }
+                val auto = candidates.singleOrNull()
+                _ui.update {
+                    it.copy(
+                        candidates = candidates,
+                        selectedRecipient = auto,
+                        manualAddress = if (auto == null && MailAddressParser.isEmail(plan.recipientQuery)) {
+                            plan.recipientQuery
+                        } else {
+                            ""
+                        },
+                    )
+                }
+                val body = composeUseCase.writeBody(
+                    plan = plan,
+                    recipientLabel = auto?.displayName
+                        ?: plan.recipientQuery.takeIf { it.isNotBlank() },
+                    address = auto?.address,
+                )
+                _ui.update {
+                    it.copy(
+                        body = body,
+                        writing = false,
+                        info = GmailUiMessage(getString(R.string.gmail_draft_generated), false),
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _ui.update { it.copy(planning = false, writing = false) }
+                showError(e)
+            } finally {
+                // ensureModel() 失败时直接 return，别把界面永远锁在「生成中」。
+                _ui.update {
+                    if (it.planning || it.writing) it.copy(planning = false, writing = false) else it
+                }
+            }
+        }
+    }
+
+    fun regenerateBody() {
+        val state = _ui.value
+        val plan = state.plan ?: return
+        if (state.writing) return
+        _ui.update { it.copy(writing = true, error = null) }
+        viewModelScope.launch {
+            try {
+                if (!ensureModel()) return@launch
+                val body = composeUseCase.writeBody(
+                    plan = plan.copy(tone = state.tone, subject = state.subject),
+                    recipientLabel = state.recipientLabel,
+                    address = state.recipientAddress,
+                )
+                _ui.update {
+                    it.copy(
+                        body = body,
+                        writing = false,
+                        savedDraftId = null,
+                        composeSent = false,
+                        info = GmailUiMessage(getString(R.string.gmail_draft_regenerated), false),
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _ui.update { it.copy(writing = false) }
+                showError(e)
+            } finally {
+                _ui.update { if (it.writing) it.copy(writing = false) else it }
+            }
+        }
+    }
+
+    fun saveDraft() {
+        val state = _ui.value
+        val address = state.recipientAddress
+        if (address == null) {
+            showInfo(getString(R.string.gmail_need_recipient))
+            return
+        }
+        if (state.body.isBlank()) {
+            showInfo(getString(R.string.gmail_need_body))
+            return
+        }
+        if (state.sending) return
+
+        _ui.update { it.copy(sending = true, error = null) }
+        viewModelScope.launch {
+            try {
+                val draft = repository.createDraft(address, state.subject, state.body)
+                rememberRecipient(address, state)
+                _ui.update {
+                    it.copy(
+                        sending = false,
+                        savedDraftId = draft.draftId,
+                        info = GmailUiMessage(getString(R.string.gmail_draft_saved), false),
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _ui.update { it.copy(sending = false) }
+                showError(e)
+            }
+        }
+    }
+
+    /** 发送前 UI 已经弹过确认框；这里先建草稿再发送，失败能在 Gmail 草稿箱找回。 */
+    fun sendComposed() {
+        val state = _ui.value
+        val address = state.recipientAddress
+        if (address == null) {
+            showInfo(getString(R.string.gmail_need_recipient))
+            return
+        }
+        if (state.body.isBlank()) {
+            showInfo(getString(R.string.gmail_need_body))
+            return
+        }
+        if (state.sending) return
+
+        _ui.update { it.copy(sending = true, error = null) }
+        viewModelScope.launch {
+            try {
+                val draftId = state.savedDraftId
+                    ?: repository.createDraft(address, state.subject, state.body).draftId
+                repository.sendDraft(draftId)
+                rememberRecipient(address, state)
+                _ui.update {
+                    it.copy(
+                        sending = false,
+                        savedDraftId = draftId,
+                        composeSent = true,
+                        info = GmailUiMessage(getString(R.string.gmail_sent), false),
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _ui.update { it.copy(sending = false) }
+                showError(e)
+            }
+        }
+    }
+
+    fun updateReplyInstruction(value: String) {
+        _ui.update { it.copy(replyInstruction = value) }
+    }
+
+    fun updateReplyBody(value: String) {
+        _ui.update { it.copy(replyBody = value) }
+    }
+
+    fun setReplyTone(tone: EmailTone) {
+        _ui.update { it.copy(replyTone = tone) }
+    }
+
+    fun generateReply() {
+        val message = _ui.value.opened ?: return
+        val state = _ui.value
+        if (state.replyGenerating || state.replySending) return
+        _ui.update { it.copy(replyGenerating = true, error = null) }
+        viewModelScope.launch {
+            try {
+                if (!ensureModel()) return@launch
+                val body = composeUseCase.writeReply(
+                    fromLabel = message.fromName ?: message.fromAddress,
+                    subject = message.subject,
+                    originalBody = message.bodyText,
+                    instruction = state.replyInstruction,
+                    tone = state.replyTone,
+                )
+                _ui.update {
+                    it.copy(
+                        replyBody = body,
+                        replyGenerating = false,
+                        replySent = false,
+                        info = GmailUiMessage(getString(R.string.gmail_reply_generated), false),
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _ui.update { it.copy(replyGenerating = false) }
+                showError(e)
+            } finally {
+                _ui.update { if (it.replyGenerating) it.copy(replyGenerating = false) else it }
+            }
+        }
+    }
+
+    fun sendReply() {
+        val message = _ui.value.opened ?: return
+        val body = _ui.value.replyBody.trim()
+        if (body.isEmpty()) {
+            showInfo(getString(R.string.gmail_need_body))
+            return
+        }
+        if (_ui.value.replySending) return
+        _ui.update { it.copy(replySending = true, error = null) }
+        viewModelScope.launch {
+            try {
+                repository.sendReply(message, body)
+                runCatching {
+                    recipientRepository.remember(
+                        address = message.fromAddress,
+                        displayName = message.fromName,
+                        source = "gmail",
+                    )
+                }
+                _ui.update {
+                    it.copy(
+                        replySending = false,
+                        replySent = true,
+                        info = GmailUiMessage(getString(R.string.gmail_reply_sent), false),
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _ui.update { it.copy(replySending = false) }
+                showError(e)
+            }
+        }
+    }
+
+    fun disconnect() {
+        auth.disconnect()
+        viewModelScope.launch {
+            runCatching {
+                repository.clearLocal()
+                recipientRepository.clear()
+            }
+            _ui.update {
+                it.copy(
+                    messages = emptyList(),
+                    unreadCount = 0,
+                    totalCount = 0,
+                    lastSyncAt = null,
+                    opened = null,
+                    info = GmailUiMessage(getString(R.string.gmail_signed_out), false),
+                )
+            }
+        }
+    }
+
+    fun clearCache() {
+        viewModelScope.launch {
+            runCatching {
+                repository.clearLocal()
+                recipientRepository.clear()
+            }.onSuccess {
+                _ui.update { it.copy(info = GmailUiMessage(getString(R.string.gmail_cleared), false)) }
+            }.onFailure { showError(it) }
+        }
+    }
+
+    fun dismissMessage() {
+        _ui.update { it.copy(info = null, error = null) }
+    }
+
+    private suspend fun resolveEmailCandidates(query: String): List<RecipientCandidate> =
+        recipientRepository.resolve(query).filter { MailAddressParser.isEmail(it.address) }
+
+    private suspend fun ensureModel(): Boolean {
+        (localLlm.state.value as? LlmState.Ready)?.let { return true }
+        val model = modelStore.selectedModel()
+        if (model == null) {
+            _ui.update {
+                it.copy(error = GmailUiMessage(getString(R.string.gmail_no_model), true))
+            }
+            return false
+        }
+        _ui.update {
+            it.copy(info = GmailUiMessage(getString(R.string.gmail_model_loading), false))
+        }
+        localLlm.load(model, BackendKind.GPU)
+        return when (val state = localLlm.state.value) {
+            is LlmState.Ready -> true
+            is LlmState.Failed -> {
+                _ui.update {
+                    it.copy(
+                        error = GmailUiMessage(
+                            getString(R.string.gmail_model_failed, state.message),
+                            true,
+                        ),
+                    )
+                }
+                false
+            }
+            else -> {
+                _ui.update {
+                    it.copy(error = GmailUiMessage(getString(R.string.gmail_model_failed, ""), true))
+                }
+                false
+            }
+        }
+    }
+
+    private suspend fun rememberRecipient(address: String, state: GmailUiState) {
+        runCatching {
+            recipientRepository.remember(
+                address = address,
+                displayName = state.selectedRecipient?.displayName
+                    ?: state.plan?.recipientQuery?.takeIf { !MailAddressParser.isEmail(it) },
+                source = "manual",
+            )
+        }
+    }
+
+    private fun showInfo(text: String) {
+        _ui.update { it.copy(info = GmailUiMessage(text, false)) }
+    }
+
+    private fun showError(error: Throwable) {
+        if (error is GmailApiException && error.needsReauth) {
+            auth.invalidateForReauth("Gmail 授权已过期，请重新登录")
+        }
+        _ui.update { it.copy(error = GmailUiMessage(userMessage(error), true)) }
+    }
+
+    private fun userMessage(error: Throwable): String = when (error) {
+        is GmailAuthException -> error.message ?: getString(R.string.gmail_needs_reauth, "")
+        is GmailApiException -> if (error.needsReauth) {
+            getString(R.string.gmail_needs_reauth, error.message.orEmpty())
+        } else {
+            error.message ?: error.javaClass.simpleName
+        }
+        is EmailDraftException -> error.message ?: getString(R.string.gmail_error, "")
+        else -> error.message?.takeIf { it.isNotBlank() }
+            ?: getString(R.string.gmail_error, error.javaClass.simpleName)
+    }
+
+    private fun getString(resId: Int, vararg formatArgs: Any): String =
+        getApplication<Application>().getString(resId, *formatArgs)
+
+    companion object {
+        fun formatTime(timestamp: Long): String =
+            DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT)
+                .format(Date(timestamp))
+    }
+}

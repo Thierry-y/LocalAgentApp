@@ -9,6 +9,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import com.yty.localagent.ui.gmail.GmailScreen
 import com.yty.localagent.ui.inbox.InboxScreen
 import com.yty.localagent.ui.probe.ProbeScreen
 import com.yty.localagent.ui.reply.ReplyScreen
@@ -29,6 +30,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun LocalAgentRoot() {
     var showProbe by rememberSaveable { mutableStateOf(false) }
+    var showGmail by rememberSaveable { mutableStateOf(false) }
     var replyThreadId by rememberSaveable { mutableStateOf<String?>(null) }
 
     when {
@@ -36,9 +38,11 @@ private fun LocalAgentRoot() {
             threadId = replyThreadId.orEmpty(),
             onBack = { replyThreadId = null },
         )
+        showGmail -> GmailScreen(onBack = { showGmail = false })
         showProbe -> ProbeScreen(onBack = { showProbe = false })
         else -> InboxScreen(
             onOpenProbe = { showProbe = true },
+            onOpenGmail = { showGmail = true },
             onOpenReply = { threadId -> replyThreadId = threadId },
         )
     }

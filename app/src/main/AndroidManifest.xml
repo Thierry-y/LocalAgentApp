@@ -31,6 +31,18 @@
     <uses-permission android:name="android.permission.READ_SMS" />
     <uses-permission android:name="android.permission.SEND_SMS" />
 
+    <!--
+        M4 Gmail：唯一出网目的地是 Google API（OAuth + Gmail REST）。
+        AppAuth 的 AAR 自己也声明了 INTERNET，这里显式写出来，权限面一眼可见。
+    -->
+    <uses-permission android:name="android.permission.INTERNET" />
+
+    <!--
+        OAuth 回跳：AppAuth 的 RedirectUriReceiverActivity 用 appAuthRedirectScheme
+        占位符匹配 scheme，实际值在 app/build.gradle.kts 里由 gmail.clientId 推导。
+        没配置 client ID 时是占位 scheme，登录按钮会先提示配置。
+    -->
+
     <application
         android:name=".LocalAgentApplication"
         android:allowBackup="false"

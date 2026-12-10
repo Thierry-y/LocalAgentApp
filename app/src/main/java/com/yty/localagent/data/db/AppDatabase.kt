@@ -8,8 +8,14 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
-    entities = [MessageEntity::class, ThreadSummaryEntity::class, SendLogEntity::class],
-    version = 5,
+    entities = [
+        MessageEntity::class,
+        ThreadSummaryEntity::class,
+        SendLogEntity::class,
+        GmailMessageEntity::class,
+        RecipientEntity::class,
+    ],
+    version = 6,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -19,6 +25,10 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun threadSummaryDao(): ThreadSummaryDao
 
     abstract fun sendLogDao(): SendLogDao
+
+    abstract fun gmailMessageDao(): GmailMessageDao
+
+    abstract fun recipientDao(): RecipientDao
 
     companion object {
         private const val NAME = "localagent.db"
@@ -129,13 +139,73 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `gmail_messages` (
+                      `id` TEXT NOT NULL,
+                      `thread_id` TEXT NOT NULL,
+                      `rfc_message_id` TEXT,
+                      `references` TEXT,
+                      `from_address` TEXT NOT NULL,
+                      `from_name` TEXT,
+                      `to_addresses` TEXT NOT NULL,
+                      `subject` TEXT NOT NULL,
+                      `snippet` TEXT NOT NULL,
+                      `body_text` TEXT NOT NULL,
+                      `received_at` INTEGER NOT NULL,
+                      `unread` INTEGER NOT NULL,
+                      `label_ids` TEXT NOT NULL,
+                      `fetched_at` INTEGER NOT NULL,
+                      PRIMARY KEY(`id`)
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_gmail_messages_thread_id` " +
+                        "ON `gmail_messages` (`thread_id`)",
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_gmail_messages_received_at` " +
+                        "ON `gmail_messages` (`received_at`)",
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_gmail_messages_unread` " +
+                        "ON `gmail_messages` (`unread`)",
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `recipients` (
+                      `address` TEXT NOT NULL,
+                      `display_name` TEXT,
+                      `last_used_at` INTEGER NOT NULL,
+                      `source` TEXT NOT NULL,
+                      `use_count` INTEGER NOT NULL,
+                      PRIMARY KEY(`address`)
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_recipients_last_used_at` " +
+                        "ON `recipients` (`last_used_at`)",
+                )
+            }
+        }
+
         fun build(context: Context): AppDatabase =
             Room.databaseBuilder(
                 context.applicationContext,
                 AppDatabase::class.java,
                 NAME,
             )
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                .addMigrations(
+                    MIGRATION_1_2,
+                    MIGRATION_2_3,
+                    MIGRATION_3_4,
+                    MIGRATION_4_5,
+                    MIGRATION_5_6,
+                )
                 .build()
     }
 }

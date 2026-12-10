@@ -28,6 +28,15 @@ interface MessageDao {
     @Query("SELECT COUNT(*) FROM messages")
     suspend fun count(): Int
 
+    /** 收件人解析用：近期给我发过短信的号码，不读通讯录。 */
+    @Query(
+        "SELECT sender FROM (" +
+            "SELECT sender, MAX(received_at) AS last_at FROM messages " +
+            "WHERE received_at >= :since AND type = 1 GROUP BY sender " +
+            "ORDER BY last_at DESC LIMIT :limit)",
+    )
+    suspend fun recentSenders(since: Long, limit: Int): List<String>
+
     @Query("DELETE FROM messages")
     suspend fun deleteAll()
 }
