@@ -1,0 +1,49 @@
+package com.yty.localagent.domain.mail
+
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class EmailPromptBuilderTest {
+
+    private val builder = EmailPromptBuilder()
+
+    @Test
+    fun planPromptCarriesInstructionAndSchemaFields() {
+        val prompt = builder.planPrompt("给张伟写封邮件说周四会议改周五")
+
+        assertTrue(prompt.contains("给张伟写封邮件说周四会议改周五"))
+        assertTrue(prompt.contains("recipient_query"))
+        assertTrue(prompt.contains("subject"))
+        assertTrue(prompt.contains("intent"))
+        assertTrue(prompt.contains("tone"))
+        assertFalse(prompt.contains("zhangwei@"))
+    }
+
+    @Test
+    fun bodyPromptContainsRecipientAndNoFabricationRule() {
+        val plan = EmailPlan("张伟", "会议改期", "周四评审改到周五上午", EmailTone.FORMAL)
+        val prompt = builder.bodyPrompt(plan, "张伟", "zhang@example.com")
+
+        assertTrue(prompt.contains("张伟"))
+        assertTrue(prompt.contains("zhang@example.com"))
+        assertTrue(prompt.contains("周四评审改到周五上午"))
+        assertTrue(prompt.contains("不要编造"))
+        assertTrue(prompt.contains("300"))
+    }
+
+    @Test
+    fun replyPromptContainsOriginalMailAndTone() {
+        val prompt = builder.replyPrompt(
+            fromLabel = "张伟",
+            subject = "会议改期",
+            originalBody = "周四的评审能改到周五吗？",
+            instruction = "说可以",
+            tone = EmailTone.BRIEF,
+        )
+
+        assertTrue(prompt.contains("周四的评审能改到周五吗？"))
+        assertTrue(prompt.contains("说可以"))
+        assertTrue(prompt.contains("简洁"))
+    }
+}
