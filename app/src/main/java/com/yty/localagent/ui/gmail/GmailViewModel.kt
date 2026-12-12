@@ -46,6 +46,7 @@ data class GmailUiState(
     val error: GmailUiMessage? = null,
     val clientId: String = GmailOAuthConfig.clientId,
     val redirectUri: String = GmailOAuthConfig.redirectUri.toString(),
+    val signatureName: String = "",
     // Compose
     val instruction: String = "",
     val recipientQuery: String = "",
@@ -99,6 +100,7 @@ class GmailViewModel(application: Application) : AndroidViewModel(application) {
     private val recipientRepository = container.recipientRepository
     private val composeUseCase = container.composeEmailUseCase
     private val auth = container.gmailAuth
+    private val credentials = container.gmailCredentials
     private val localLlm = container.localLlm
     private val modelStore = container.modelStore
 
@@ -106,6 +108,7 @@ class GmailViewModel(application: Application) : AndroidViewModel(application) {
         GmailUiState(
             auth = auth.state.value,
             lastSyncAt = repository.lastSyncAt.takeIf { it > 0 },
+            signatureName = container.gmailCredentials.signatureName().orEmpty(),
         ),
     )
     val ui: StateFlow<GmailUiState> = _ui.asStateFlow()
@@ -132,6 +135,10 @@ class GmailViewModel(application: Application) : AndroidViewModel(application) {
             auth.state.collect { state ->
                 val wasSignedIn = _ui.value.signedIn
                 _ui.update { it.copy(auth = state) }
+                if (state is GmailAuthState.Connected && _ui.value.signatureName.isBlank()) {
+                    // 没设置过署名时，先用邮箱前缀兜底；Account 页可以改成真实姓名。
+                    _ui.update { it.copy(signatureName = state.email.substringBefore('@')) }
+                }
                 if (state is GmailAuthState.Connected && (!wasSignedIn || !autoSyncDone)) {
                     autoSyncDone = true
                     sync()
@@ -322,6 +329,24 @@ class GmailViewModel(application: Application) : AndroidViewModel(application) {
         _ui.update { it.copy(tone = tone, savedDraftId = null, composeSent = false) }
     }
 
+    fun updateSignatureName(value: String) {
+        _ui.update { it.copy(signatureName = value.replace(Regex("[\\r\\n]+"), " ").take(30)) }
+    }
+
+    fun saveSignature() {
+        val name = _ui.value.signatureName.trim()
+        if (name.isEmpty()) {
+            showInfo(getString(R.string.gmail_signature_empty))
+            return
+        }
+        runCatching { credentials.saveSignatureName(name) }
+            .onSuccess {
+                _ui.update { it.copy(signatureName = name) }
+                showInfo(getString(R.string.gmail_signature_saved))
+            }
+            .onFailure { showError(it) }
+    }
+
     /** 不依赖模型的手动写信入口：模型不可用或解析失败时仍然能发邮件。 */
     fun startManualCompose() {
         if (_ui.value.planning || _ui.value.writing) return
@@ -410,6 +435,7 @@ class GmailViewModel(application: Application) : AndroidViewModel(application) {
                     recipientLabel = auto?.displayName
                         ?: plan.recipientQuery.takeIf { it.isNotBlank() },
                     address = auto?.address,
+                    signatureName = signatureForGeneration(),
                 )
                 _ui.update {
                     it.copy(
@@ -444,6 +470,7 @@ class GmailViewModel(application: Application) : AndroidViewModel(application) {
                     plan = plan.copy(tone = state.tone, subject = state.subject),
                     recipientLabel = state.recipientLabel,
                     address = state.recipientAddress,
+                    signatureName = signatureForGeneration(),
                 )
                 _ui.update {
                     it.copy(
@@ -563,6 +590,7 @@ class GmailViewModel(application: Application) : AndroidViewModel(application) {
                     originalBody = message.bodyText,
                     instruction = state.replyInstruction,
                     tone = state.replyTone,
+                    signatureName = signatureForGeneration(),
                 )
                 _ui.update {
                     it.copy(
@@ -652,6 +680,11 @@ class GmailViewModel(application: Application) : AndroidViewModel(application) {
     fun dismissMessage() {
         _ui.update { it.copy(info = null, error = null) }
     }
+
+    private fun signatureForGeneration(): String =
+        _ui.value.signatureName.trim().ifBlank {
+            auth.accountEmail?.substringBefore('@').orEmpty()
+        }
 
     private suspend fun resolveEmailCandidates(query: String): List<RecipientCandidate> =
         recipientRepository.resolve(query).filter { MailAddressParser.isEmail(it.address) }

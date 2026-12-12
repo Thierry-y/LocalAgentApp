@@ -123,6 +123,8 @@
 | Gmail 同步报 401 或 `invalid_grant` | Testing 模式 refresh token 7 天过期/被撤销，或换了 client | Account → Sign out 后重登；网络错误不要清 token |
 | Gmail 列表有邮件但正文为空 | 邮件只有附件/HTML 解析失败 | 已回退 `snippet`；需要正文时改进 `GmailMimeParser`，不要猜 |
 | 首次给陌生人写邮件解析不出收件人 | 设计上不读通讯录 | 让用户手输完整地址，发送后写入 `recipients` 缓存 |
+| 邮件「此致敬礼」时有时无 / 称呼重复 | 模型自己写称呼和落款，输出不稳定 | 称呼/落款由 `EmailBodyFormatter` 统一拼，prompt 明确要求模型只写正文；不要在 prompt 里让模型补落款 |
+| 邮件署名不对 | 默认取账号邮箱前缀 | Account → 邮件署名，改完点「保存署名」 |
 
 ---
 

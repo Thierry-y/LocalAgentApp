@@ -17,6 +17,7 @@ local.properties
 *.task
 # Agent / CI 本地构建缓存与 AAR 自查产物（见 AGENTS.md §5、§9）
 .gradle-home/
+.kotlin/
 .tmp/
 /aar/
 /cls/

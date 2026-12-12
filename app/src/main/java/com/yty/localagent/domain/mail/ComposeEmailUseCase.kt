@@ -51,12 +51,19 @@ class ComposeEmailUseCase(
             ?: throw EmailDraftException("没听懂收件人和要写的内容，请换个说法再试一次。")
     }
 
-    suspend fun writeBody(plan: EmailPlan, recipientLabel: String?, address: String?): String {
+    suspend fun writeBody(
+        plan: EmailPlan,
+        recipientLabel: String?,
+        address: String?,
+        signatureName: String? = null,
+    ): String {
         val prompt = promptBuilder.bodyPrompt(plan, recipientLabel, address)
         return generateBody(
             systemPrompt = promptBuilder.bodySystemPrompt(),
             prompt = prompt,
             temperature = 0.4,
+            greetingName = recipientLabel,
+            signatureName = signatureName,
         )
     }
 
@@ -66,6 +73,7 @@ class ComposeEmailUseCase(
         originalBody: String,
         instruction: String,
         tone: EmailTone,
+        signatureName: String? = null,
     ): String {
         val prompt = promptBuilder.replyPrompt(
             fromLabel = fromLabel,
@@ -78,6 +86,8 @@ class ComposeEmailUseCase(
             systemPrompt = promptBuilder.replySystemPrompt(),
             prompt = prompt,
             temperature = 0.45,
+            greetingName = fromLabel,
+            signatureName = signatureName,
         )
     }
 
@@ -85,6 +95,8 @@ class ComposeEmailUseCase(
         systemPrompt: String,
         prompt: String,
         temperature: Double,
+        greetingName: String?,
+        signatureName: String?,
     ): String {
         var last: String? = null
         repeat(2) { attempt ->
@@ -95,9 +107,12 @@ class ComposeEmailUseCase(
                 temperature = temperature + attempt * 0.2,
                 seed = Random.nextInt(),
             )
-            val sanitized = EmailBodySanitizer.sanitize(raw)
-            if (sanitized != null && sanitized != last) return sanitized
-            last = sanitized
+            val sanitized = EmailBodySanitizer.sanitize(raw) ?: return@repeat
+            // 模型只负责正文主体；称呼/落款统一在这里拼，保证每封格式一致。
+            val formatted = EmailBodyFormatter.format(sanitized, greetingName, signatureName)
+                ?: return@repeat
+            if (formatted != last) return formatted
+            last = formatted
         }
         throw EmailDraftException("模型没有生成有效的邮件正文，请补充一点内容再试。")
     }

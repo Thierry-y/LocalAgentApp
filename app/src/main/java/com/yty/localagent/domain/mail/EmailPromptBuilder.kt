@@ -27,7 +27,8 @@ class EmailPromptBuilder {
     }
 
     fun bodySystemPrompt(): String =
-        "你是运行在手机本地的中文邮件助手。只输出邮件正文，不输出主题、解释、Markdown 或代码块。"
+        "你是运行在手机本地的中文邮件助手。只输出邮件正文主体，不要写称呼、落款、此致敬礼或署名；" +
+            "称呼和落款由 App 统一添加。不输出主题、解释、Markdown 或代码块。"
 
     fun bodyPrompt(plan: EmailPlan, recipientLabel: String?, address: String?): String = buildString {
         appendLine("收件人：${recipientLabel?.takeIf { it.isNotBlank() } ?: "对方"}")
@@ -37,14 +38,16 @@ class EmailPromptBuilder {
         appendLine("语气：${plan.tone.label}")
         appendLine()
         appendLine("要求：")
-        appendLine("1. 用第一人称写完整正文，带称呼和简短结尾；不超过 300 个汉字。")
-        appendLine("2. 只能使用上面给出的事实。日期、金额、承诺、地点不确定时不要编造，也不要加 [待确认] 之类的占位。")
-        appendLine("3. 不要输出主题行、Markdown、解释、引号或代码块。")
-        append("4. 直接输出正文。")
+        appendLine("1. 用第一人称写正文主体，1–3 段，不超过 300 个汉字。")
+        appendLine("2. 不要写「你好」「您好」等称呼，不要写「此致」「敬礼」「此致敬礼」「祝好」等落款，也不要写署名；称呼和落款由 App 统一补。")
+        appendLine("3. 只能使用上面给出的事实。日期、金额、承诺、地点不确定时不要编造，也不要加 [待确认] 之类的占位。")
+        appendLine("4. 不要输出主题行、Markdown、解释、引号或代码块。")
+        append("5. 直接输出正文主体。")
     }
 
     fun replySystemPrompt(): String =
-        "你是运行在手机本地的中文邮件助手。只输出回复正文，不输出主题、解释或 Markdown。"
+        "你是运行在手机本地的中文邮件助手。只输出回复正文主体，不要写称呼、落款、此致敬礼或署名；" +
+            "称呼和落款由 App 统一添加。不输出主题、解释或 Markdown。"
 
     fun replyPrompt(
         fromLabel: String,
@@ -62,7 +65,7 @@ class EmailPromptBuilder {
         appendLine("用户的要求：${instruction.trim().ifBlank { "直接写一条得体的回复" }}")
         appendLine("语气：${tone.label}")
         appendLine()
-        appendLine("请写回复正文：用自己的话回应，不要复述原邮件，不要输出主题行，不超过 200 字。")
-        append("只输出正文。")
+        appendLine("请写回复正文主体：用自己的话回应，不要复述原邮件，不超过 200 字。")
+        append("不要写称呼和落款，只输出正文主体。")
     }
 }

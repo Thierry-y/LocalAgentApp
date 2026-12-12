@@ -219,6 +219,11 @@
     <string name="gmail_last_sync">Last sync: %1$s</string>
     <string name="gmail_empty">No unread email cached yet. Tap Sync unread.</string>
     <string name="gmail_count">%1$d unread · %2$d cached</string>
+    <string name="gmail_signature">Signature</string>
+    <string name="gmail_signature_hint">Name shown after 此致敬礼</string>
+    <string name="gmail_save_signature">Save signature</string>
+    <string name="gmail_signature_saved">Signature saved.</string>
+    <string name="gmail_signature_empty">Signature cannot be empty.</string>
     <string name="gmail_refresh_token_note">Google OAuth in Testing mode expires the refresh token after 7 days; when that happens the app will ask you to sign in again.</string>
     <string name="gmail_privacy_note">Email bodies stay in the local database. Network access is only used for Google OAuth and the Gmail API.</string>
     <string name="gmail_clear_cache">Delete local email cache</string>

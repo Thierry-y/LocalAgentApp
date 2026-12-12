@@ -219,6 +219,11 @@
     <string name="gmail_last_sync">上次同步：%1$s</string>
     <string name="gmail_empty">还没有缓存的未读邮件，点「同步未读」。</string>
     <string name="gmail_count">未读 %1$d 封 · 已缓存 %2$d 封</string>
+    <string name="gmail_signature">邮件署名</string>
+    <string name="gmail_signature_hint">落款显示在「此致敬礼」之后</string>
+    <string name="gmail_save_signature">保存署名</string>
+    <string name="gmail_signature_saved">署名已保存。</string>
+    <string name="gmail_signature_empty">署名不能为空。</string>
     <string name="gmail_refresh_token_note">Google OAuth 处于「测试」模式时，refresh token 7 天后过期；届时 App 会要求重新登录。</string>
     <string name="gmail_privacy_note">邮件正文只存在本地数据库。联网只用于 Google OAuth 和 Gmail API。</string>
     <string name="gmail_clear_cache">删除本地邮件缓存</string>

@@ -29,7 +29,9 @@
 - 线程内回复：`In-Reply-To` / `References` + `threadId`，先建草稿再 `drafts.send`。
 - 新邮件起草：模型只输出 `recipient_query/subject/intent/tone`，收件人由本地缓存 + 近期往来决定；多候选必须手选，发送确认卡片显示完整地址。
 - 邮件正文/主题走模型 prompt，硬约束不编造日期/金额/承诺；正文 ≤300 字纯文本。
+- **统一邮件版式**：模型只写正文主体，`EmailBodyFormatter` 统一拼「你好<收件人>，」+ 正文 +「此致敬礼，」+ Account 页设置的署名；模型自带/缺失的称呼和落款都会被剥掉重加。署名默认取邮箱前缀，可在 Account 页改。
 - token 过期（invalid_grant）自动进入「重新登录」状态；不读系统通讯录、不申请 READ_CONTACTS。
+- 邮件版式统一由 `EmailBodyFormatter` 拼「你好<收件人>，/ 正文 / 此致敬礼，/ 署名」；模型只写正文主体，署名可在 Account 页设置。
 
 **下一步（建议顺序）**：
 1. 按 §11 建 Google Cloud OAuth client、注入 client ID、真机跑 M4 验收。
@@ -440,7 +442,11 @@ M1 声明/请求 `READ_SMS`；M3 已加 `SEND_SMS` 并在回复页按需请求�
   `RecipientRepository` 只在本地 `recipients` 缓存 + 近 90 天 Gmail 发件人里匹配，
   不读通讯录、不做拼音索引；零候选要求手输，多候选必须点选，选中后才写正文。
 - UI：`ui/gmail` 三个 tab（未读 / 写邮件 / 账号）+ 邮件详情内回复；发送确认框显示
-  完整地址、主题和正文。账号页显示 client ID / redirect、7 天 token 提示和隐私说明。
+  完整地址、主题和正文。账号页显示 client ID / redirect、邮件署名设置、7 天 token 提示和隐私说明。
+- **版式统一**：prompt 明确要求模型不写称呼/落款；`EmailBodyFormatter` 再兜底剥掉模型
+  自带的「你好…」「此致/敬礼」「Best regards」等，按固定模板重加「你好<收件人>，/ 正文 /
+  此致敬礼，/ 署名」。回复用原邮件发件人名，新邮件用选中的收件人名；名字缺失或本身是邮箱时
+  退回「你好，」。
 - M4 不注册 §5.3 的 ToolSet：Agent 工具循环留到 M5；`ComposeEmailUseCase` /
   `GmailRepository` / `RecipientRepository` 已按「可直接包成 `@Tool`」的粒度拆开。
 - 未做/已知限制：不做 history 增量；不读通讯录/拼音；不发 HTML；不做附件与多人收件；

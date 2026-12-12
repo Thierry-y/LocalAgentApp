@@ -30,6 +30,8 @@ class EmailPromptBuilderTest {
         assertTrue(prompt.contains("周四评审改到周五上午"))
         assertTrue(prompt.contains("不要编造"))
         assertTrue(prompt.contains("300"))
+        assertTrue(prompt.contains("不要写「你好」"))
+        assertTrue(builder.bodySystemPrompt().contains("不要写称呼"))
     }
 
     @Test
@@ -45,5 +47,7 @@ class EmailPromptBuilderTest {
         assertTrue(prompt.contains("周四的评审能改到周五吗？"))
         assertTrue(prompt.contains("说可以"))
         assertTrue(prompt.contains("简洁"))
+        assertTrue(prompt.contains("不要写称呼"))
+        assertTrue(builder.replySystemPrompt().contains("不要写称呼"))
     }
 }

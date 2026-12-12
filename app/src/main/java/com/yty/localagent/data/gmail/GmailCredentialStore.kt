@@ -36,6 +36,17 @@ class GmailCredentialStore(context: Context) {
         prefs.edit().putString(KEY_HISTORY_ID, KeystoreCipher.encrypt(historyId.toString())).apply()
     }
 
+    /** 邮件落款名；没设置时由账号邮箱前缀兜底。 */
+    fun signatureName(): String? =
+        KeystoreCipher.decrypt(prefs.getString(KEY_SIGNATURE_NAME, null))
+            ?.takeIf { it.isNotBlank() }
+
+    fun saveSignatureName(name: String) {
+        prefs.edit()
+            .putString(KEY_SIGNATURE_NAME, KeystoreCipher.encrypt(name.trim()))
+            .apply()
+    }
+
     fun lastSyncAt(): Long = prefs.getLong(KEY_LAST_SYNC_AT, 0L)
 
     fun saveLastSyncAt(timestamp: Long) {
@@ -43,7 +54,12 @@ class GmailCredentialStore(context: Context) {
     }
 
     fun clear() {
+        // 署名不是凭据，重登/换 token 时保留，免得 7 天后每次都要重输。
+        val signature = prefs.getString(KEY_SIGNATURE_NAME, null)
         prefs.edit().clear().apply()
+        if (signature != null) {
+            prefs.edit().putString(KEY_SIGNATURE_NAME, signature).apply()
+        }
     }
 
     private companion object {
@@ -52,5 +68,6 @@ class GmailCredentialStore(context: Context) {
         const val KEY_ACCOUNT_EMAIL = "account_email"
         const val KEY_HISTORY_ID = "history_id"
         const val KEY_LAST_SYNC_AT = "last_sync_at"
+        const val KEY_SIGNATURE_NAME = "signature_name"
     }
 }

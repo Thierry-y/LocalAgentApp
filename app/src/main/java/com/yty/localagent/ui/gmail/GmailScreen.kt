@@ -170,6 +170,8 @@ fun GmailScreen(
                             onLogout = { showLogoutConfirm = true },
                             onClearCache = { showClearConfirm = true },
                             onSync = viewModel::sync,
+                            onSignatureChange = viewModel::updateSignatureName,
+                            onSaveSignature = viewModel::saveSignature,
                         )
                     }
                 }
@@ -800,6 +802,8 @@ private fun AccountTab(
     onLogout: () -> Unit,
     onClearCache: () -> Unit,
     onSync: () -> Unit,
+    onSignatureChange: (String) -> Unit,
+    onSaveSignature: () -> Unit,
 ) {
     Column(
         modifier = Modifier
@@ -849,6 +853,17 @@ private fun AccountTab(
                     text = stringResource(R.string.gmail_last_sync, GmailViewModel.formatTime(at)),
                     style = MaterialTheme.typography.bodySmall,
                 )
+            }
+            OutlinedTextField(
+                value = state.signatureName,
+                onValueChange = onSignatureChange,
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text(stringResource(R.string.gmail_signature)) },
+                supportingText = { Text(stringResource(R.string.gmail_signature_hint)) },
+                singleLine = true,
+            )
+            OutlinedButton(onClick = onSaveSignature) {
+                Text(stringResource(R.string.gmail_save_signature))
             }
             OutlinedButton(onClick = onClearCache) {
                 Text(stringResource(R.string.gmail_clear_cache))
