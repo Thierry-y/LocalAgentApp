@@ -74,6 +74,7 @@ class ComposeEmailUseCase(
         instruction: String,
         tone: EmailTone,
         signatureName: String? = null,
+        evidence: List<String> = emptyList(),
     ): String {
         val prompt = promptBuilder.replyPrompt(
             fromLabel = fromLabel,
@@ -81,6 +82,7 @@ class ComposeEmailUseCase(
             originalBody = originalBody,
             instruction = instruction,
             tone = tone,
+            evidence = evidence,
         )
         return generateBody(
             systemPrompt = promptBuilder.replySystemPrompt(),

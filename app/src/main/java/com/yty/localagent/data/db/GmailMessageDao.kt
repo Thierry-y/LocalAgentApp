@@ -24,6 +24,33 @@ interface GmailMessageDao {
     @Query("SELECT * FROM gmail_messages WHERE id = :id LIMIT 1")
     suspend fun findById(id: String): GmailMessageEntity?
 
+    @Query(
+        "SELECT * FROM gmail_messages WHERE thread_id = :threadId " +
+            "ORDER BY received_at DESC LIMIT :limit",
+    )
+    suspend fun byThread(threadId: String, limit: Int): List<GmailMessageEntity>
+
+    /**
+     * 离线兜底：只在 Agent 查到的本地缓存里搜。条件都能为空，Room 的参数绑定支持 null。
+     */
+    @Query(
+        "SELECT * FROM gmail_messages WHERE " +
+            "(:from IS NULL OR from_address LIKE '%' || :from || '%' " +
+            "OR from_name LIKE '%' || :from || '%') " +
+            "AND (:subject IS NULL OR subject LIKE '%' || :subject || '%') " +
+            "AND (:query IS NULL OR subject LIKE '%' || :query || '%' " +
+            "OR body_text LIKE '%' || :query || '%' " +
+            "OR from_name LIKE '%' || :query || '%' " +
+            "OR from_address LIKE '%' || :query || '%') " +
+            "ORDER BY received_at DESC LIMIT :limit",
+    )
+    suspend fun searchLocal(
+        query: String?,
+        from: String?,
+        subject: String?,
+        limit: Int,
+    ): List<GmailMessageEntity>
+
     @Query("SELECT * FROM gmail_messages WHERE id = :id LIMIT 1")
     fun observeById(id: String): Flow<GmailMessageEntity?>
 

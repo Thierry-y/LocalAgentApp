@@ -115,6 +115,8 @@ fun ProbeScreen(
                 onGenerate = viewModel::generate,
                 onCancel = viewModel::cancel,
             )
+
+            ToolTestCard(state = state, onTest = viewModel::testToolCalling)
         }
     }
 }
@@ -447,6 +449,39 @@ private fun StatsCard(stats: GenerationStats) {
         )
         HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
         StatRow(stringResource(R.string.probe_stats_tokens, stats.conversationTokenCount))
+    }
+}
+
+@Composable
+private fun ToolTestCard(state: ProbeUiState, onTest: () -> Unit) {
+    SectionCard(title = stringResource(R.string.probe_tool_test_title)) {
+        Text(
+            text = stringResource(R.string.probe_tool_test_body),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = onTest, enabled = state.canToolTest) {
+                Text(
+                    if (state.toolTesting) {
+                        stringResource(R.string.probe_tool_testing)
+                    } else {
+                        stringResource(R.string.probe_tool_test)
+                    },
+                )
+            }
+        }
+        if (state.toolTesting) {
+            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+        }
+        if (state.toolTestResult.isNotEmpty()) {
+            SelectionContainer {
+                Text(
+                    text = state.toolTestResult,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+        }
     }
 }
 

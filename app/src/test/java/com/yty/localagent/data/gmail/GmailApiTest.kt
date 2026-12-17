@@ -36,6 +36,40 @@ class GmailApiTest {
     }
 
     @Test
+    fun searchMessagesEncodesCustomQuery() = runBlocking {
+        val transport = FakeTransport("""{"messages":[{"id":"m1","threadId":"t1"}]}""")
+        val refs = GmailApi(transport).searchMessages("token", "from:\"a@b.com\" 报价", maxResults = 3)
+
+        assertEquals(listOf("m1"), refs.map { it.id })
+        assertTrue(transport.lastUrl.contains("q=from%3A%22a%40b.com%22+%E6%8A%A5%E4%BB%B7"))
+        assertTrue(transport.lastUrl.endsWith("maxResults=3"))
+    }
+
+    @Test
+    fun getThreadParsesAllMessages() = runBlocking {
+        val body = Base64Codec.encodeUrlSafeNoPadding("线程正文".toByteArray())
+        val transport = FakeTransport(
+            """{"messages":[
+                {"id":"m1","threadId":"t1","labelIds":["UNREAD"],"payload":{
+                  "mimeType":"text/plain",
+                  "headers":[{"name":"From","value":"a@example.com"},{"name":"Subject","value":"主题"},{"name":"Message-ID","value":"<m1@example.com>"}],
+                  "body":{"data":"$body"}}},
+                {"id":"m2","threadId":"t1","labelIds":[],"payload":{
+                  "mimeType":"text/plain",
+                  "headers":[{"name":"From","value":"b@example.com"},{"name":"Subject","value":"Re: 主题"}],
+                  "body":{"data":"$body"}}}
+            ]}""",
+        )
+        val messages = GmailApi(transport).getThread("token", "t1")
+
+        assertEquals(2, messages.size)
+        assertEquals("m1", messages[0].id)
+        assertEquals("a@example.com", messages[0].from.address)
+        assertEquals("线程正文", messages[0].bodyText)
+        assertTrue(transport.lastUrl.endsWith("/threads/t1?format=full"))
+    }
+
+    @Test
     fun createDraftSendsUrlSafeRawMime() = runBlocking {
         val transport = FakeTransport(
             """{"id":"d1","message":{"id":"m1","threadId":"t1"}}""",

@@ -2,6 +2,7 @@ package com.yty.localagent.data.gmail
 
 import com.yty.localagent.data.db.GmailMessageDao
 import com.yty.localagent.data.db.GmailMessageEntity
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 
 data class GmailSyncResult(
@@ -79,6 +80,130 @@ class GmailRepository(
         )
     }
 
+    /**
+     * Agent 工具用的全邮箱搜索。成功结果永久缓存在 gmail_messages（unread=false），
+     * 断网/接口错误时退回本地缓存，并告知上层结果可能不完整。
+     */
+    suspend fun searchMail(query: MailSearchQuery): GmailHistoryResult {
+        val request = MailSearchQueryBuilder.build(query)
+        val token = auth.freshAccessToken()
+        return try {
+            val refs = api.searchMessages(token, request.gmailQuery, request.limit)
+            val fetched = refs.mapNotNull { ref ->
+                try {
+                    api.getMessage(token, ref.id)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: GmailAuthException) {
+                    throw e
+                } catch (e: GmailApiException) {
+                    if (e.needsReauth) throw e
+                    null
+                } catch (e: Exception) {
+                    null
+                }
+            }
+            if (fetched.isEmpty() && refs.isNotEmpty()) {
+                localSearch(query) ?: return GmailHistoryResult(
+                    messages = emptyList(),
+                    source = "gmail",
+                    note = "Gmail 搜索没有返回可读邮件",
+                )
+            }
+            val now = System.currentTimeMillis()
+            val entities = fetched.map { it.toEntity(now, asHistory = true) }
+            if (entities.isNotEmpty()) dao.insertAll(entities)
+            GmailHistoryResult(entities, source = "gmail")
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: GmailAuthException) {
+            throw e
+        } catch (e: GmailApiException) {
+            if (e.needsReauth) throw e
+            localSearch(query) ?: throw e
+        } catch (e: Exception) {
+            localSearch(query) ?: throw e
+        }
+    }
+
+    suspend fun getThread(threadId: String, limit: Int = 5): GmailHistoryResult {
+        if (threadId.isBlank()) return GmailHistoryResult(emptyList(), source = "gmail")
+        val token = auth.freshAccessToken()
+        return try {
+            val parsed = api.getThread(token, threadId)
+            val entities = parsed.map { it.toEntity(System.currentTimeMillis(), asHistory = true) }
+            if (entities.isNotEmpty()) {
+                dao.insertAll(entities)
+                GmailHistoryResult(entities.sortedBy { it.receivedAt }.takeLast(limit), source = "gmail")
+            } else {
+                localThread(threadId, limit) ?: GmailHistoryResult(emptyList(), source = "gmail")
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: GmailAuthException) {
+            throw e
+        } catch (e: GmailApiException) {
+            if (e.needsReauth) throw e
+            localThread(threadId, limit) ?: throw e
+        } catch (e: Exception) {
+            localThread(threadId, limit) ?: throw e
+        }
+    }
+
+    suspend fun getMail(id: String): GmailMessageEntity? {
+        dao.findById(id)?.let { return it }
+        val token = auth.freshAccessToken()
+        val parsed = try {
+            api.getMessage(token, id)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: GmailAuthException) {
+            throw e
+        } catch (e: GmailApiException) {
+            if (e.needsReauth) throw e
+            return null
+        } catch (e: Exception) {
+            return null
+        }
+        val entity = parsed.toEntity(System.currentTimeMillis(), asHistory = true)
+        dao.insertAll(listOf(entity))
+        return entity
+    }
+
+    private suspend fun localSearch(query: MailSearchQuery): GmailHistoryResult? {
+        val keyword = query.query?.trim()?.takeIf { it.isNotEmpty() }
+        val from = query.from?.trim()?.takeIf { it.isNotEmpty() }
+        val subject = query.subject?.trim()?.takeIf { it.isNotEmpty() }
+        val results = dao.searchLocal(
+            query = keyword,
+            from = from,
+            subject = subject,
+            limit = query.limit.coerceIn(1, 5),
+        )
+        return if (results.isEmpty()) {
+            null
+        } else {
+            GmailHistoryResult(
+                messages = results,
+                source = "local_cache",
+                note = "无法访问 Gmail，结果仅来自本地缓存，可能不完整",
+            )
+        }
+    }
+
+    private suspend fun localThread(threadId: String, limit: Int): GmailHistoryResult? {
+        val rows = dao.byThread(threadId, limit.coerceIn(1, 10)).reversed()
+        return if (rows.isEmpty()) {
+            null
+        } else {
+            GmailHistoryResult(
+                messages = rows,
+                source = "local_cache",
+                note = "无法访问 Gmail，结果仅来自本地缓存，可能不完整",
+            )
+        }
+    }
+
     suspend fun markRead(id: String) {
         dao.markRead(id)
         runCatching {
@@ -125,7 +250,10 @@ class GmailRepository(
 
     suspend fun clearLocal() = dao.deleteAll()
 
-    private fun ParsedEmail.toEntity(fetchedAt: Long) = GmailMessageEntity(
+    private fun ParsedEmail.toEntity(
+        fetchedAt: Long,
+        asHistory: Boolean = false,
+    ) = GmailMessageEntity(
         id = id,
         threadId = threadId,
         rfcMessageId = rfcMessageId,
@@ -137,7 +265,7 @@ class GmailRepository(
         snippet = snippet,
         bodyText = bodyText,
         receivedAt = receivedAt,
-        unread = unread,
+        unread = if (asHistory) false else unread,
         labelIds = labelIds.joinToString(","),
         fetchedAt = fetchedAt,
     )

@@ -47,7 +47,8 @@ class EmailPromptBuilder {
 
     fun replySystemPrompt(): String =
         "你是运行在手机本地的中文邮件助手。只输出回复正文主体，不要写称呼、落款、此致敬礼或署名；" +
-            "称呼和落款由 App 统一添加。不输出主题、解释或 Markdown。"
+            "称呼和落款由 App 统一添加。只使用当前邮件和提供的证据中的事实，不要编造，不要提到搜索过程。" +
+            "不输出主题、解释或 Markdown。"
 
     fun replyPrompt(
         fromLabel: String,
@@ -55,6 +56,7 @@ class EmailPromptBuilder {
         originalBody: String,
         instruction: String,
         tone: EmailTone,
+        evidence: List<String> = emptyList(),
     ): String = buildString {
         appendLine("原邮件：")
         appendLine("发件人：$fromLabel")
@@ -62,10 +64,18 @@ class EmailPromptBuilder {
         appendLine("正文：")
         appendLine(originalBody.trim().take(1500))
         appendLine()
+        if (evidence.isNotEmpty()) {
+            appendLine("已查证的相关邮件（可能不完整；只能使用其中的事实）：")
+            appendLine(evidence.joinToString("\n\n").take(1600))
+            appendLine()
+        }
         appendLine("用户的要求：${instruction.trim().ifBlank { "直接写一条得体的回复" }}")
         appendLine("语气：${tone.label}")
         appendLine()
         appendLine("请写回复正文主体：用自己的话回应，不要复述原邮件，不超过 200 字。")
+        if (evidence.isNotEmpty()) {
+            appendLine("只使用原邮件和上述证据里的日期、金额、承诺、进度；证据不足时用谨慎措辞，不要编造；不要提「根据查到的邮件」或引用编号。")
+        }
         append("不要写称呼和落款，只输出正文主体。")
     }
 }

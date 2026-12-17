@@ -33,9 +33,17 @@ class GmailApi(
         )
     }
 
-    suspend fun listUnread(accessToken: String, limit: Int = 20): List<GmailMessageRef> {
-        val query = URLEncoder.encode(UNREAD_QUERY, Charsets.UTF_8.name())
-        val json = getJson(accessToken, "$baseUrl/messages?q=$query&maxResults=$limit")
+    suspend fun listUnread(accessToken: String, limit: Int = 20): List<GmailMessageRef> =
+        searchMessages(accessToken, UNREAD_QUERY, limit)
+
+    /** 全邮箱搜索（含已发送）；q 由调用方按结构化字段拼好，避免让模型直接写语法。 */
+    suspend fun searchMessages(
+        accessToken: String,
+        query: String,
+        maxResults: Int = 5,
+    ): List<GmailMessageRef> {
+        val encoded = URLEncoder.encode(query, Charsets.UTF_8.name())
+        val json = getJson(accessToken, "$baseUrl/messages?q=$encoded&maxResults=$maxResults")
         val array = json.array("messages") ?: return emptyList()
         return (0 until array.size()).mapNotNull { index ->
             val item = array.get(index)?.takeIf { it.isJsonObject }?.asJsonObject
@@ -43,6 +51,16 @@ class GmailApi(
             val id = item.string("id").orEmpty()
             if (id.isBlank()) return@mapNotNull null
             GmailMessageRef(id = id, threadId = item.string("threadId").orEmpty())
+        }
+    }
+
+    suspend fun getThread(accessToken: String, threadId: String): List<ParsedEmail> {
+        val json = getJson(accessToken, "$baseUrl/threads/${encodePath(threadId)}?format=full")
+        val array = json.array("messages") ?: return emptyList()
+        return (0 until array.size()).mapNotNull { index ->
+            array.get(index)?.takeIf { it.isJsonObject }?.asJsonObject?.let { message ->
+                runCatching { GmailMimeParser.parse(message) }.getOrNull()
+            }
         }
     }
 

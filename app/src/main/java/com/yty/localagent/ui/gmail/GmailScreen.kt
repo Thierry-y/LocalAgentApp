@@ -59,6 +59,8 @@ import com.yty.localagent.data.db.GmailMessageEntity
 import com.yty.localagent.data.gmail.GmailAuthState
 import com.yty.localagent.data.gmail.RecipientCandidate
 import com.yty.localagent.domain.mail.EmailTone
+import com.yty.localagent.domain.mail.agent.EmailEvidence
+import com.yty.localagent.domain.mail.agent.EmailEvidenceSource
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -247,6 +249,15 @@ fun GmailScreen(
                     Text(stringResource(R.string.gmail_cancel))
                 }
             },
+        )
+    }
+
+    state.agentQuestion?.let { question ->
+        AgentQuestionDialog(
+            question = question,
+            onSubmit = viewModel::answerAgentQuestion,
+            onDecline = viewModel::declineAgentQuestion,
+            onCancel = viewModel::cancelAgent,
         )
     }
 }
@@ -528,9 +539,36 @@ private fun EmailDetail(
             text = stringResource(R.string.gmail_reply),
             style = MaterialTheme.typography.titleMedium,
         )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ReplyMode.entries.forEach { mode ->
+                FilterChip(
+                    selected = state.replyMode == mode,
+                    onClick = { viewModel.setReplyMode(mode) },
+                    enabled = !state.agentRunning && !state.replyGenerating,
+                    label = {
+                        Text(
+                            stringResource(
+                                when (mode) {
+                                    ReplyMode.NORMAL -> R.string.gmail_reply_mode_normal
+                                    ReplyMode.AGENT -> R.string.gmail_reply_mode_agent
+                                },
+                            ),
+                        )
+                    },
+                )
+            }
+        }
+        if (state.replyMode == ReplyMode.AGENT) {
+            Text(
+                text = stringResource(R.string.gmail_agent_mode_hint),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
         ToneSelector(
             selected = state.replyTone,
             onSelect = viewModel::setReplyTone,
+            enabled = !state.agentRunning && !state.replyGenerating,
         )
         OutlinedTextField(
             value = state.replyInstruction,
@@ -538,34 +576,45 @@ private fun EmailDetail(
             modifier = Modifier.fillMaxWidth(),
             label = { Text(stringResource(R.string.gmail_reply_instruction)) },
             minLines = 1,
+            enabled = !state.agentRunning,
         )
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Button(
                 onClick = viewModel::generateReply,
-                enabled = !state.replyGenerating && !state.replySending,
+                enabled = !state.replyGenerating && !state.replySending && !state.agentRunning,
             ) {
                 Text(
-                    if (state.replyBody.isBlank()) {
-                        stringResource(R.string.gmail_generate_reply)
-                    } else {
-                        stringResource(R.string.gmail_regenerate)
-                    },
+                    stringResource(
+                        when {
+                            state.replyMode == ReplyMode.AGENT && state.replyBody.isBlank() ->
+                                R.string.gmail_agent_generate
+                            state.replyMode == ReplyMode.AGENT -> R.string.gmail_agent_regenerate
+                            state.replyBody.isBlank() -> R.string.gmail_generate_reply
+                            else -> R.string.gmail_regenerate
+                        },
+                    ),
                 )
             }
-            if (state.replyGenerating) {
+            if (state.replyGenerating && !state.agentRunning) {
                 CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
             }
         }
+        AgentProgressAndEvidence(
+            state = state,
+            onCancel = viewModel::cancelAgent,
+        )
         OutlinedTextField(
             value = state.replyBody,
             onValueChange = viewModel::updateReplyBody,
             modifier = Modifier.fillMaxWidth(),
             label = { Text(stringResource(R.string.gmail_reply_body)) },
             minLines = 4,
+            enabled = !state.agentRunning,
         )
         Button(
             onClick = onSendReply,
-            enabled = state.replyBody.isNotBlank() && !state.replySending && !state.replySent,
+            enabled = state.replyBody.isNotBlank() && !state.replySending &&
+                !state.replySent && !state.agentRunning,
         ) {
             Text(stringResource(R.string.gmail_send_reply))
         }
@@ -581,6 +630,174 @@ private fun EmailDetail(
         }
         ModelStatus(state = state)
     }
+}
+
+@Composable
+private fun AgentProgressAndEvidence(
+    state: GmailUiState,
+    onCancel: () -> Unit,
+) {
+    if (state.agentRunning) {
+        Card(modifier = Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier.padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                val progressText = if (state.agentQuestion != null) {
+                    stringResource(R.string.gmail_agent_waiting)
+                } else {
+                    stringResource(
+                        R.string.gmail_agent_progress,
+                        state.agentToolCalls,
+                        state.agentProgressLabel.ifBlank { "…" },
+                        (state.agentElapsedMs / 1000L).toInt(),
+                    )
+                }
+                Text(text = progressText, style = MaterialTheme.typography.bodySmall)
+                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                OutlinedButton(onClick = onCancel) {
+                    Text(stringResource(R.string.gmail_agent_cancel))
+                }
+            }
+        }
+    }
+    state.agentNotice?.takeIf { it.isNotBlank() }?.let { notice ->
+        Text(
+            text = notice,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+    if (state.agentEvidence.isNotEmpty()) {
+        HorizontalDivider()
+        Text(
+            text = stringResource(R.string.gmail_agent_evidence_title, state.agentEvidence.size),
+            style = MaterialTheme.typography.titleSmall,
+        )
+        state.agentEvidence.forEach { evidence ->
+            EvidenceCard(evidence)
+        }
+    }
+}
+
+@Composable
+private fun EvidenceCard(evidence: EmailEvidence) {
+    var expanded by remember(evidence.messageId) { mutableStateOf(false) }
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(
+                text = evidence.from,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = "${evidenceSourceLabel(evidence.source)} · " +
+                    GmailViewModel.formatTime(evidence.receivedAt),
+                style = MaterialTheme.typography.labelSmall,
+            )
+            Text(
+                text = evidence.subject.ifBlank { "—" },
+                style = MaterialTheme.typography.bodyMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = evidence.snippet.ifBlank { evidence.bodyPreview.take(160) },
+                style = MaterialTheme.typography.bodySmall,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            TextButton(onClick = { expanded = !expanded }) {
+                Text(
+                    stringResource(
+                        if (expanded) {
+                            R.string.gmail_agent_evidence_hide
+                        } else {
+                            R.string.gmail_agent_evidence_show
+                        },
+                    ),
+                )
+            }
+            if (expanded) {
+                SelectionContainer {
+                    Text(
+                        text = evidence.bodyPreview.ifBlank { evidence.snippet },
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun evidenceSourceLabel(source: EmailEvidenceSource): String = stringResource(
+    when (source) {
+        EmailEvidenceSource.CURRENT_THREAD -> R.string.gmail_agent_evidence_current_thread
+        EmailEvidenceSource.GMAIL_SEARCH -> R.string.gmail_agent_evidence_search
+        EmailEvidenceSource.GMAIL_MAIL -> R.string.gmail_agent_evidence_mail
+        EmailEvidenceSource.LOCAL_CACHE -> R.string.gmail_agent_evidence_local
+    },
+)
+
+@Composable
+private fun AgentQuestionDialog(
+    question: AgentQuestionState,
+    onSubmit: (String) -> Unit,
+    onDecline: () -> Unit,
+    onCancel: () -> Unit,
+) {
+    var answer by remember(question.id) { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = {},
+        title = { Text(stringResource(R.string.gmail_agent_question_title)) },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(question.question, style = MaterialTheme.typography.bodyMedium)
+                question.suggestions.forEach { suggestion ->
+                    OutlinedButton(
+                        onClick = { answer = suggestion },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(suggestion)
+                    }
+                }
+                OutlinedTextField(
+                    value = answer,
+                    onValueChange = { answer = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text(stringResource(R.string.gmail_agent_question_hint)) },
+                    minLines = 2,
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { onSubmit(answer) },
+                enabled = answer.isNotBlank(),
+            ) {
+                Text(stringResource(R.string.gmail_agent_question_submit))
+            }
+        },
+        dismissButton = {
+            Column(horizontalAlignment = Alignment.End) {
+                TextButton(onClick = onDecline) {
+                    Text(stringResource(R.string.gmail_agent_question_decline))
+                }
+                TextButton(onClick = onCancel) {
+                    Text(stringResource(R.string.gmail_agent_question_cancel))
+                }
+            }
+        },
+    )
 }
 
 @Composable
@@ -767,7 +984,11 @@ private fun recipientSourceLabel(source: String): String = when (source) {
 }
 
 @Composable
-private fun ToneSelector(selected: EmailTone, onSelect: (EmailTone) -> Unit) {
+private fun ToneSelector(
+    selected: EmailTone,
+    onSelect: (EmailTone) -> Unit,
+    enabled: Boolean = true,
+) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(
             text = stringResource(R.string.gmail_tone),
@@ -778,6 +999,7 @@ private fun ToneSelector(selected: EmailTone, onSelect: (EmailTone) -> Unit) {
                 FilterChip(
                     selected = selected == tone,
                     onClick = { onSelect(tone) },
+                    enabled = enabled,
                     label = {
                         Text(
                             stringResource(

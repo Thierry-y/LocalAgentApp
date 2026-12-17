@@ -35,6 +35,24 @@ class EmailPromptBuilderTest {
     }
 
     @Test
+    fun replyPromptIncludesEvidenceOnlyWhenProvided() {
+        val without = builder.replyPrompt("张伟", "主题", "原邮件", "", EmailTone.FORMAL)
+        assertTrue(!without.contains("已查证的相关邮件"))
+
+        val with = builder.replyPrompt(
+            "张伟",
+            "主题",
+            "原邮件",
+            "",
+            EmailTone.FORMAL,
+            evidence = listOf("2026-11-20 报价 100 元"),
+        )
+        assertTrue(with.contains("已查证的相关邮件"))
+        assertTrue(with.contains("2026-11-20 报价 100 元"))
+        assertTrue(with.contains("不要编造"))
+    }
+
+    @Test
     fun replyPromptContainsOriginalMailAndTone() {
         val prompt = builder.replyPrompt(
             fromLabel = "张伟",

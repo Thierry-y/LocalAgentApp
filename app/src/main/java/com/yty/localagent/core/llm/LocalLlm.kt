@@ -12,9 +12,11 @@ import com.google.ai.edge.litertlm.Engine
 import com.google.ai.edge.litertlm.EngineConfig
 import com.google.ai.edge.litertlm.ExperimentalApi
 import com.google.ai.edge.litertlm.ExperimentalFlags
+import com.google.ai.edge.litertlm.Message
 import com.google.ai.edge.litertlm.ResponseFormat
 import com.google.ai.edge.litertlm.SamplerConfig
 import com.google.ai.edge.litertlm.ThinkingConfig
+import com.google.ai.edge.litertlm.ToolProvider
 import java.io.File
 import java.util.concurrent.Executors
 import kotlin.coroutines.cancellation.CancellationException
@@ -59,7 +61,13 @@ class LocalLlm(context: Context) {
     private var loadedBackend: BackendKind? = null
     private var activeConversation: Conversation? = null
 
+    // 同一时间只允许一个 Agent 工具会话；普通生成在会话期间会被拒绝。
+    private var toolSessionConversation: Conversation? = null
+    private var toolSessionId: Long = 0
+    private var nextToolSessionId: Long = 0
+
     suspend fun load(model: ModelFile, backend: BackendKind) = gate.withLock {
+        if (toolSessionConversation != null) throw LlmBusyException("Agent 正在使用模型")
         if (!model.file.isFile) {
             _state.value = LlmState.Failed("Model file not found: ${model.path}")
             return@withLock
@@ -114,6 +122,7 @@ class LocalLlm(context: Context) {
         onChunk: (String) -> Unit,
     ): GenerationResult = gate.withLock {
         val currentEngine = engine ?: error("Model is not loaded")
+        if (toolSessionConversation != null) throw LlmBusyException("Agent 正在使用模型")
         withContext(dispatcher) {
             val conversation = currentEngine.createConversation(conversationConfig())
             activeConversation = conversation
@@ -193,6 +202,89 @@ class LocalLlm(context: Context) {
         temperature = 0.2,
     )
 
+    /**
+     * 打开一个跨轮次的原生工具会话。automaticToolCalling 固定为 false：
+     * 由上层执行工具、控制 5 轮/60 秒/用户输入，再通过 [LlmToolSession.sendToolResults] 回传。
+     */
+    suspend fun openToolSession(
+        systemPrompt: String,
+        tools: List<ToolProvider>,
+        maxOutputTokens: Int = 512,
+        temperature: Double = 0.2,
+        automaticToolCalling: Boolean = false,
+    ): LlmToolSession = gate.withLock {
+        val currentEngine = engine ?: error("Model is not loaded")
+        if (toolSessionConversation != null) throw LlmBusyException("已有一个 Agent 会话在运行")
+        withContext(dispatcher) {
+            val conversation = currentEngine.createConversation(
+                ConversationConfig(
+                    systemInstruction = Contents.of(systemPrompt),
+                    tools = tools,
+                    automaticToolCalling = automaticToolCalling,
+                    samplerConfig = SamplerConfig(
+                        topK = 40,
+                        topP = 0.95,
+                        temperature = temperature,
+                        seed = 0,
+                    ),
+                    maxOutputToken = maxOutputTokens,
+                    thinkingConfig = ThinkingConfig(enableThinking = false),
+                ),
+            )
+            toolSessionConversation = conversation
+            toolSessionId = ++nextToolSessionId
+            activeConversation = conversation
+            LlmToolSession(this@LocalLlm, toolSessionId)
+        }
+    }
+
+    internal suspend fun sendToolSession(
+        sessionId: Long,
+        text: String?,
+        toolResults: List<LlmToolResult>?,
+    ): LlmToolMessage = gate.withLock {
+        val conversation = toolSessionConversation
+        if (conversation == null || toolSessionId != sessionId) {
+            throw IllegalStateException("Tool session is not active")
+        }
+        withContext(dispatcher) {
+            val message = when {
+                text != null -> conversation.sendMessage(text)
+                toolResults != null -> conversation.sendMessage(
+                    Message.tool(
+                        Contents.of(
+                            toolResults.map { result ->
+                                Content.ToolResponse(result.name, result.response)
+                            },
+                        ),
+                    ),
+                )
+                else -> error("Tool session input is empty")
+            }
+            LlmToolMessage(
+                text = message.contents.contents
+                    .filterIsInstance<Content.Text>()
+                    .joinToString(separator = "") { it.text },
+                toolCalls = message.toolCalls.map { call ->
+                    LlmToolCall(name = call.name, arguments = call.arguments)
+                },
+            )
+        }
+    }
+
+    internal suspend fun closeToolSession(sessionId: Long) {
+        gate.withLock {
+            if (toolSessionId != sessionId) return@withLock
+            val conversation = toolSessionConversation
+            toolSessionConversation = null
+            toolSessionId = 0
+            if (activeConversation === conversation) activeConversation = null
+            if (conversation != null) {
+                withContext(dispatcher) { closeConversation(conversation) }
+            }
+        }
+    }
+
     private suspend fun sendBlocking(
         systemPrompt: String,
         prompt: String,
@@ -202,6 +294,7 @@ class LocalLlm(context: Context) {
         seed: Int,
     ): String = gate.withLock {
         val currentEngine = engine ?: error("Model is not loaded")
+        if (toolSessionConversation != null) throw LlmBusyException("Agent 正在使用模型")
         withContext(dispatcher) {
             val conversation = currentEngine.createConversation(
                 ConversationConfig(
@@ -232,14 +325,17 @@ class LocalLlm(context: Context) {
     }
 
     /** 只发取消信号；close 仍由 [generate] 的 finally 在 flow 结束后执行。 */
-    suspend fun cancel() = withContext(dispatcher) {
-        activeConversation?.let { conversation ->
-            runCatching { conversation.cancelProcess() }
-                .onFailure { Log.w(TAG, "cancelProcess failed", it) }
+    suspend fun cancel() {
+        withContext(dispatcher) {
+            activeConversation?.let { conversation ->
+                runCatching { conversation.cancelProcess() }
+                    .onFailure { Log.w(TAG, "cancelProcess failed", it) }
+            }
         }
     }
 
     suspend fun release() = gate.withLock {
+        if (toolSessionConversation != null) throw LlmBusyException("Agent 正在使用模型")
         val closeFailure = withContext(dispatcher) {
             activeConversation?.let { conversation ->
                 runCatching { conversation.cancelProcess() }

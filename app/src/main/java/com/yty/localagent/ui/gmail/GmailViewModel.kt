@@ -2,6 +2,7 @@ package com.yty.localagent.ui.gmail
 
 import android.app.Application
 import android.content.Intent
+import android.os.SystemClock
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.yty.localagent.LocalAgentApplication
@@ -18,9 +19,21 @@ import com.yty.localagent.data.gmail.RecipientCandidate
 import com.yty.localagent.domain.mail.EmailDraftException
 import com.yty.localagent.domain.mail.EmailPlan
 import com.yty.localagent.domain.mail.EmailTone
+import com.yty.localagent.domain.mail.agent.EmailAgentCancelledException
+import com.yty.localagent.domain.mail.agent.EmailAgentFatalException
+import com.yty.localagent.domain.mail.agent.EmailAgentResult
+import com.yty.localagent.domain.mail.agent.EmailAgentStopReason
+import com.yty.localagent.domain.mail.agent.EmailAgentTimeoutException
+import com.yty.localagent.domain.mail.agent.EmailAgentUserInteraction
+import com.yty.localagent.domain.mail.agent.EmailAgentUserResponse
+import com.yty.localagent.domain.mail.agent.EmailEvidence
+import com.yty.localagent.domain.mail.agent.GmailEmailAgentToolbox
 import java.text.DateFormat
 import java.util.Date
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -31,6 +44,14 @@ import kotlinx.coroutines.launch
 data class GmailUiMessage(val text: String, val isError: Boolean)
 
 enum class GmailTab { UNREAD, COMPOSE, ACCOUNT }
+
+enum class ReplyMode { NORMAL, AGENT }
+
+data class AgentQuestionState(
+    val id: Long,
+    val question: String,
+    val suggestions: List<String>,
+)
 
 data class GmailUiState(
     val auth: GmailAuthState = GmailAuthState.Disconnected,
@@ -69,6 +90,14 @@ data class GmailUiState(
     val replyGenerating: Boolean = false,
     val replySending: Boolean = false,
     val replySent: Boolean = false,
+    val replyMode: ReplyMode = ReplyMode.NORMAL,
+    val agentRunning: Boolean = false,
+    val agentToolCalls: Int = 0,
+    val agentElapsedMs: Long = 0,
+    val agentProgressLabel: String = "",
+    val agentQuestion: AgentQuestionState? = null,
+    val agentEvidence: List<EmailEvidence> = emptyList(),
+    val agentNotice: String? = null,
 ) {
     val configured: Boolean get() = auth !is GmailAuthState.NotConfigured
     val signedIn: Boolean get() = auth is GmailAuthState.Connected
@@ -86,7 +115,8 @@ data class GmailUiState(
             body.isNotBlank() && !sending && !composeSent
 
     val busy: Boolean
-        get() = planning || writing || sending || replyGenerating || replySending || syncing
+        get() = planning || writing || sending || replyGenerating || replySending || syncing ||
+            agentRunning
 }
 
 /**
@@ -115,6 +145,13 @@ class GmailViewModel(application: Application) : AndroidViewModel(application) {
 
     private var detailJob: Job? = null
     private var autoSyncDone = false
+    private var agentJob: Job? = null
+    private var agentTickerJob: Job? = null
+    private var pendingQuestion: CompletableDeferred<EmailAgentUserResponse>? = null
+    private var questionCounter = 0L
+    private var agentStartedAt = 0L
+    private var agentWaitedMs = 0L
+    private var agentWaitingSince: Long? = null
 
     init {
         viewModelScope.launch {
@@ -217,6 +254,7 @@ class GmailViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun openMessage(id: String) {
+        cancelAgentInternal()
         detailJob?.cancel()
         val fromList = _ui.value.messages.firstOrNull { it.id == id }
         _ui.update {
@@ -230,6 +268,14 @@ class GmailViewModel(application: Application) : AndroidViewModel(application) {
                 replyGenerating = false,
                 replySending = false,
                 error = null,
+                replyMode = ReplyMode.NORMAL,
+                agentRunning = false,
+                agentToolCalls = 0,
+                agentElapsedMs = 0,
+                agentProgressLabel = "",
+                agentQuestion = null,
+                agentEvidence = emptyList(),
+                agentNotice = null,
             )
         }
         detailJob = viewModelScope.launch {
@@ -241,6 +287,7 @@ class GmailViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun closeMessage() {
+        cancelAgentInternal()
         detailJob?.cancel()
         detailJob = null
         _ui.update {
@@ -250,6 +297,14 @@ class GmailViewModel(application: Application) : AndroidViewModel(application) {
                 replyBody = "",
                 replySent = false,
                 info = null,
+                replyMode = ReplyMode.NORMAL,
+                agentRunning = false,
+                agentToolCalls = 0,
+                agentElapsedMs = 0,
+                agentProgressLabel = "",
+                agentQuestion = null,
+                agentEvidence = emptyList(),
+                agentNotice = null,
             )
         }
     }
@@ -576,11 +631,39 @@ class GmailViewModel(application: Application) : AndroidViewModel(application) {
         _ui.update { it.copy(replyTone = tone) }
     }
 
+    fun setReplyMode(mode: ReplyMode) {
+        if (_ui.value.agentRunning) return
+        _ui.update {
+            it.copy(
+                replyMode = mode,
+                agentEvidence = emptyList(),
+                agentNotice = null,
+                agentToolCalls = 0,
+                agentElapsedMs = 0,
+                agentProgressLabel = "",
+            )
+        }
+    }
+
     fun generateReply() {
+        if (_ui.value.replyMode == ReplyMode.AGENT) generateAgentReply() else generateNormalReply()
+    }
+
+    private fun generateNormalReply() {
         val message = _ui.value.opened ?: return
         val state = _ui.value
-        if (state.replyGenerating || state.replySending) return
-        _ui.update { it.copy(replyGenerating = true, error = null) }
+        if (state.replyGenerating || state.replySending || state.agentRunning) return
+        _ui.update {
+            it.copy(
+                replyGenerating = true,
+                error = null,
+                agentEvidence = emptyList(),
+                agentNotice = null,
+                agentToolCalls = 0,
+                agentElapsedMs = 0,
+                agentProgressLabel = "",
+            )
+        }
         viewModelScope.launch {
             try {
                 if (!ensureModel()) return@launch
@@ -611,6 +694,180 @@ class GmailViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private fun generateAgentReply() {
+        val message = _ui.value.opened ?: return
+        val state = _ui.value
+        if (state.replyGenerating || state.replySending || state.agentRunning) return
+        _ui.update {
+            it.copy(
+                replyGenerating = true,
+                agentRunning = true,
+                agentToolCalls = 0,
+                agentElapsedMs = 0,
+                agentProgressLabel = "",
+                agentEvidence = emptyList(),
+                agentNotice = null,
+                error = null,
+                info = null,
+            )
+        }
+        startAgentTimer()
+        agentJob = viewModelScope.launch {
+            try {
+                if (!ensureModel()) return@launch
+                if (!ensureAgentModelSupport()) return@launch
+                val toolbox = GmailEmailAgentToolbox(
+                    repository = repository,
+                    interaction = AgentInteraction(),
+                    promptBuilder = container.emailAgentPromptBuilder,
+                )
+                val result = container.emailReplyAgentUseCase.run(
+                    message = message,
+                    tone = state.replyTone,
+                    instruction = state.replyInstruction,
+                    signatureName = signatureForGeneration(),
+                    toolbox = toolbox,
+                    onProgress = { progress ->
+                        _ui.update {
+                            it.copy(
+                                agentToolCalls = progress.toolCalls,
+                                agentElapsedMs = progress.elapsedMs,
+                                agentProgressLabel = progress.label,
+                            )
+                        }
+                    },
+                )
+                _ui.update {
+                    it.copy(
+                        replyBody = result.draft,
+                        replySent = false,
+                        replyGenerating = false,
+                        agentRunning = false,
+                        agentToolCalls = result.toolCalls,
+                        agentElapsedMs = result.elapsedMs,
+                        agentEvidence = result.evidence,
+                        agentNotice = agentNotice(result),
+                        agentProgressLabel = "",
+                        info = GmailUiMessage(getString(R.string.gmail_reply_generated), false),
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: EmailAgentCancelledException) {
+                _ui.update {
+                    it.copy(info = GmailUiMessage(getString(R.string.gmail_agent_cancelled), false))
+                }
+            } catch (e: EmailAgentTimeoutException) {
+                _ui.update {
+                    it.copy(error = GmailUiMessage(getString(R.string.gmail_agent_timeout), true))
+                }
+            } catch (e: EmailAgentFatalException) {
+                if (e.needsReauth) auth.invalidateForReauth(e.message.orEmpty())
+                _ui.update {
+                    it.copy(
+                        error = GmailUiMessage(
+                            e.message ?: getString(R.string.gmail_error, ""),
+                            true,
+                        ),
+                    )
+                }
+            } catch (e: Exception) {
+                _ui.update { it.copy(error = GmailUiMessage(userMessage(e), true)) }
+            } finally {
+                pendingQuestion?.let { if (!it.isCompleted) it.complete(EmailAgentUserResponse.Cancelled) }
+                pendingQuestion = null
+                stopAgentTimer()
+                _ui.update {
+                    it.copy(
+                        replyGenerating = false,
+                        agentRunning = false,
+                        agentQuestion = null,
+                        agentProgressLabel = "",
+                    )
+                }
+            }
+        }
+    }
+
+    fun answerAgentQuestion(text: String) {
+        val answer = text.trim()
+        if (answer.isEmpty()) return
+        val deferred = pendingQuestion ?: return
+        if (!deferred.isCompleted) deferred.complete(EmailAgentUserResponse.Answer(answer))
+    }
+
+    fun declineAgentQuestion() {
+        val deferred = pendingQuestion ?: return
+        if (!deferred.isCompleted) deferred.complete(EmailAgentUserResponse.NoInfo)
+    }
+
+    fun cancelAgent() {
+        val deferred = pendingQuestion
+        if (deferred != null && !deferred.isCompleted) {
+            deferred.complete(EmailAgentUserResponse.Cancelled)
+        }
+        agentJob?.cancel()
+        viewModelScope.launch { runCatching { localLlm.cancel() } }
+        _ui.update {
+            it.copy(
+                agentQuestion = null,
+                agentProgressLabel = getString(R.string.gmail_agent_cancelling),
+            )
+        }
+    }
+
+    private inner class AgentInteraction : EmailAgentUserInteraction {
+        override suspend fun ask(
+            question: String,
+            suggestions: List<String>,
+        ): EmailAgentUserResponse {
+            val deferred = CompletableDeferred<EmailAgentUserResponse>()
+            pendingQuestion = deferred
+            agentWaitingSince = SystemClock.elapsedRealtime()
+            val id = ++questionCounter
+            _ui.update {
+                it.copy(agentQuestion = AgentQuestionState(id, question, suggestions))
+            }
+            return try {
+                deferred.await()
+            } finally {
+                _ui.update {
+                    if (it.agentQuestion?.id == id) it.copy(agentQuestion = null) else it
+                }
+                if (pendingQuestion === deferred) pendingQuestion = null
+                resumeAgentTimer()
+            }
+        }
+    }
+
+    private fun startAgentTimer() {
+        agentStartedAt = SystemClock.elapsedRealtime()
+        agentWaitedMs = 0L
+        agentWaitingSince = null
+        agentTickerJob?.cancel()
+        agentTickerJob = viewModelScope.launch {
+            while (isActive) {
+                val now = SystemClock.elapsedRealtime()
+                val waiting = agentWaitingSince?.let { now - it } ?: 0L
+                val elapsed = (now - agentStartedAt - agentWaitedMs - waiting).coerceAtLeast(0L)
+                _ui.update { if (it.agentRunning) it.copy(agentElapsedMs = elapsed) else it }
+                delay(500L)
+            }
+        }
+    }
+
+    private fun stopAgentTimer() {
+        agentTickerJob?.cancel()
+        agentTickerJob = null
+        agentWaitingSince = null
+    }
+
+    private fun resumeAgentTimer() {
+        val since = agentWaitingSince ?: return
+        agentWaitedMs += (SystemClock.elapsedRealtime() - since).coerceAtLeast(0L)
+        agentWaitingSince = null
+    }
+
     fun sendReply() {
         val message = _ui.value.opened ?: return
         val body = _ui.value.replyBody.trim()
@@ -618,7 +875,7 @@ class GmailViewModel(application: Application) : AndroidViewModel(application) {
             showInfo(getString(R.string.gmail_need_body))
             return
         }
-        if (_ui.value.replySending) return
+        if (_ui.value.replySending || _ui.value.agentRunning) return
         _ui.update { it.copy(replySending = true, error = null) }
         viewModelScope.launch {
             try {
@@ -647,6 +904,7 @@ class GmailViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun disconnect() {
+        cancelAgentInternal()
         auth.disconnect()
         viewModelScope.launch {
             runCatching {
@@ -667,6 +925,7 @@ class GmailViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun clearCache() {
+        cancelAgentInternal()
         viewModelScope.launch {
             runCatching {
                 repository.clearLocal()
@@ -681,10 +940,77 @@ class GmailViewModel(application: Application) : AndroidViewModel(application) {
         _ui.update { it.copy(info = null, error = null) }
     }
 
+    override fun onCleared() {
+        pendingQuestion?.let { if (!it.isCompleted) it.complete(EmailAgentUserResponse.Cancelled) }
+        pendingQuestion = null
+        agentJob?.cancel()
+        // viewModelScope 即将取消；用 appScope 发取消信号，避免模型原生调用继续占着引擎。
+        container.appScope.launch { runCatching { localLlm.cancel() } }
+        super.onCleared()
+    }
+
     private fun signatureForGeneration(): String =
         _ui.value.signatureName.trim().ifBlank {
             auth.accountEmail?.substringBefore('@').orEmpty()
         }
+
+    private fun cancelAgentInternal() {
+        val hadAgent = _ui.value.agentRunning || agentJob?.isActive == true ||
+            pendingQuestion != null
+        pendingQuestion?.let { if (!it.isCompleted) it.complete(EmailAgentUserResponse.Cancelled) }
+        pendingQuestion = null
+        agentJob?.cancel()
+        if (hadAgent) {
+            viewModelScope.launch { runCatching { localLlm.cancel() } }
+        }
+        stopAgentTimer()
+        _ui.update {
+            it.copy(
+                agentRunning = false,
+                replyGenerating = false,
+                agentQuestion = null,
+                agentProgressLabel = "",
+            )
+        }
+    }
+
+    private fun agentNotice(result: EmailAgentResult): String? {
+        val notes = ArrayList<String>()
+        when (result.stopReason) {
+            EmailAgentStopReason.TOOL_LIMIT ->
+                notes += getString(R.string.gmail_agent_tool_limit)
+            EmailAgentStopReason.TIME_LIMIT ->
+                notes += getString(R.string.gmail_agent_time_limit)
+            EmailAgentStopReason.COMPLETED -> Unit
+        }
+        if (result.evidence.isEmpty()) {
+            notes += getString(R.string.gmail_agent_no_evidence)
+        }
+        return notes.takeIf { it.isNotEmpty() }?.joinToString("\n")
+    }
+
+    private suspend fun ensureAgentModelSupport(): Boolean {
+        val model = modelStore.selectedModel()
+        if (model == null) {
+            _ui.update {
+                it.copy(error = GmailUiMessage(getString(R.string.gmail_no_model), true))
+            }
+            return false
+        }
+        val inspection = runCatching { modelStore.inspect(model) }.getOrNull()
+        if (inspection?.supportsTools != true) {
+            _ui.update {
+                it.copy(
+                    error = GmailUiMessage(
+                        getString(R.string.gmail_agent_unsupported_model),
+                        true,
+                    ),
+                )
+            }
+            return false
+        }
+        return true
+    }
 
     private suspend fun resolveEmailCandidates(query: String): List<RecipientCandidate> =
         recipientRepository.resolve(query).filter { MailAddressParser.isEmail(it.address) }

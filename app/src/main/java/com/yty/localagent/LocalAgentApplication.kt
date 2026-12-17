@@ -16,6 +16,10 @@ import com.yty.localagent.data.sms.SmsReader
 import com.yty.localagent.data.sms.SmsRepository
 import com.yty.localagent.data.sms.SmsSender
 import com.yty.localagent.domain.mail.ComposeEmailUseCase
+import com.yty.localagent.domain.mail.agent.ComposeEmailAgentDraftGenerator
+import com.yty.localagent.domain.mail.agent.EmailAgentPromptBuilder
+import com.yty.localagent.domain.mail.agent.EmailReplyAgentUseCase
+import com.yty.localagent.domain.mail.agent.LocalLlmEmailAgentSessionFactory
 import com.yty.localagent.domain.reply.DraftReplyUseCase
 import com.yty.localagent.domain.summary.SummarizeUseCase
 import kotlinx.coroutines.CoroutineScope
@@ -60,6 +64,12 @@ class AppContainer(context: Context) {
         messageDao = database.messageDao(),
     )
     val composeEmailUseCase = ComposeEmailUseCase(localLlm)
+    val emailAgentPromptBuilder = EmailAgentPromptBuilder()
+    val emailReplyAgentUseCase = EmailReplyAgentUseCase(
+        sessionFactory = LocalLlmEmailAgentSessionFactory(localLlm, emailAgentPromptBuilder),
+        draftGenerator = ComposeEmailAgentDraftGenerator(composeEmailUseCase, localLlm),
+        promptBuilder = emailAgentPromptBuilder,
+    )
 }
 
 class LocalAgentApplication : Application() {
