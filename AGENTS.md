@@ -2,7 +2,7 @@
 
 **项目**：LocalAgent — Android 端侧 AI 助理。用 LiteRT-LM 在手机上跑本地 LLM，做短信/Gmail 的摘要、回复，以及「给指定的人写封邮件」。
 **包名**：`com.yty.localagent` · **计划书**：[docs/litert-agent-plan.md](docs/litert-agent-plan.md)（方向变更先改计划书，再改代码）
-**当前进度**：M0–M3 已完成；M4 Gmail 代码完成（构建/单测/lint 通过），等待人工配置 Google OAuth client 与真机验收。接手先看计划书 §0 和 `docs/m4-gmail-handoff.md`。
+**当前进度**：M0–M3 已完成；M4 Gmail 真机主要流程已跑通（登录/收件箱/回复生成），M5 邮件回复 Agent 口径已确认、开始实施（计划见 `docs/m5-email-agent-plan.md`）。接手先看计划书 §0、`docs/m4-gmail-handoff.md` 和 `docs/m5-email-agent-plan.md`。
 
 ---
 
@@ -125,6 +125,9 @@
 | 首次给陌生人写邮件解析不出收件人 | 设计上不读通讯录 | 让用户手输完整地址，发送后写入 `recipients` 缓存 |
 | 邮件「此致敬礼」时有时无 / 称呼重复 | 模型自己写称呼和落款，输出不稳定 | 称呼/落款由 `EmailBodyFormatter` 统一拼，prompt 明确要求模型只写正文；不要在 prompt 里让模型补落款 |
 | 邮件署名不对 | 默认取账号邮箱前缀 | Account → 邮件署名，改完点「保存署名」 |
+| Gemma4 探针显示 Tool calling: not supported | 模型文件是 2026-12-14 之前的旧版，LlmMetadata 没写 `supports_function_calling` | 下载当前 `gemma-4-E4B-it.litertlm`（约 3.49 GB，SHA `5fe10535…`）替换后重新加载；不要改探针代码去绕过 |
+| 原生工具自动循环跑飞/无法控制轮数 | `automaticToolCalling=true` 的内部上限是 25 | 用 `automaticToolCalling=false`，按 `Message.toolCalls` → `Content.ToolResponse` → `Message.tool(...)` 自己控制；M5 计划上限 5 次工具调用/60 秒 |
+| 邮件 Agent 查到短信内容 | 两个系统必须独立 | 邮件 Agent 的工具执行器只注入 Gmail 仓库，不注入 `MessageDao`；不要在 prompt 里合并短信 |
 
 ---
 

@@ -1,14 +1,14 @@
 # LocalAgent 实现计划：LiteRT-LM 本地「邮件/短信摘要 + 自动回复」助理
 
-> 状态：M0–M3 已完成；M4 Gmail 代码完成，等待 Google OAuth client 配置与真机验收（见 §11 交接）。
+> 状态：M0–M3 已完成；M4 Gmail 真机主要流程已跑通（登录/收件箱/回复生成），M5 邮件回复 Agent 计划已确认、实施中（见 `docs/m5-email-agent-plan.md`）。
 > 目标平台：Android，纯端侧推理（LiteRT-LM），不依赖云端 LLM
 > 相关文档：[LiteRT-LM Overview](https://developers.google.com/edge/litert-lm/overview) · [Android Kotlin 指南](https://developers.google.com/edge/litert-lm/android) · [litert-community 模型](https://huggingface.co/litert-community)
 
 ---
 
-## 0. 进度快照（2026-12-10，接手先看这里）
+## 0. 进度快照（2026-12-17，接手先看这里）
 
-**当前状态：M0–M3 已完成；M4 Gmail 已实现并通过构建/单测/lint，尚未真机验收。** OAuth client ID 必须在构建期注入（Android client 绑定包名 + SHA-1），所以下一个动作是人工建 Google Cloud OAuth client、重新构建安装，然后在 K70 Pro 上跑 §11 的验收清单。
+**当前状态：M0–M3 已完成；M4 Gmail 已实现，真机登录、收件箱、回复生成/指令改稿已跑通；M5 邮件回复 Agent 模式已确认口径，开始实施。** 当前真机模型已换到 2026-12-14 版 `gemma-4-E4B-it.litertlm`，Model probe 显示工具调用 supported，`supports_function_calling: true`。
 
 | 里程碑 | 状态 | 已验收/落地 |
 |---|---|---|
@@ -16,11 +16,11 @@
 | M1 短信采集 | ✅ 完成 | READ_SMS 向导、Room、首次 90 天/2000 条、进收件箱补 7 天、手动同步、含已发送；无 SMS_RECEIVED/ContentObserver；DB v1→v2 |
 | M2 摘要 | ✅ 完成 | 按 thread 聚合、只摘要未闭环会话、3 会话/批、缓存、规则预筛、分类/紧急度/待回复；DB v4；已按真机反馈收尾 |
 | M3 回复 | ✅ 核心闭环完成 | 三语气、可编辑、按指令改写、确认发送、SmsManager 分段 + sent 回执、send_log 闭环；DB v5；真机发送成功 |
-| M4 Gmail | 🟡 代码完成，待真机 | AppAuth OAuth + Keystore token / 未读同步 / MIME 解析 / 线程内回复 / 新邮件起草 + 收件人解析 + 草稿发送；DB v6 |
-| M5 Agent | 未开始 | 工具循环 / 批量未读 / 设置 |
+| M4 Gmail | 🟡 真机主流程已通 | AppAuth OAuth + Keystore token / 未读同步 / MIME 解析 / 线程内回复 / 新邮件起草 + 收件人解析 + 草稿发送；DB v6；登录/收件箱/回复生成已真机验证 |
+| M5 Agent | 🟡 实施中 | 先做 Gmail 回复 Agent（只读工具/5 次调用/60 秒/ask_user/证据）；其余工具循环/批量未读/设置随后 |
 | M6 打磨 | 未开始 | 模型管理 / 兼容性 / 合规 |
 
-**当前真机配置**：Redmi K70 Pro，`gemma-4-E4B-it.litertlm`（3.4 GB），GPU 加载约 10 s、PSS 约 1.29 GB，`maxNumTokens=4096`。0.6B 只保留链路冒烟。
+**当前真机配置**：Redmi K70 Pro，`gemma-4-E4B-it.litertlm` 2026-12-14 版（约 3.49 GB，含最新 Gemma4 chat template 与 `supports_function_calling: true`），GPU 加载约 10 s、PSS 约 1.29 GB，`maxNumTokens=4096`。0.6B 只保留链路冒烟。
 
 **最近完成（M4 Gmail）**：
 - AppAuth 0.11.1 + `gmail.readonly` / `gmail.compose`；回调 scheme 由构建期 client ID 反推，token 用 Android Keystore AES-256-GCM 加密后落 SharedPreferences。
@@ -31,12 +31,10 @@
 - 邮件正文/主题走模型 prompt，硬约束不编造日期/金额/承诺；正文 ≤300 字纯文本。
 - **统一邮件版式**：模型只写正文主体，`EmailBodyFormatter` 统一拼「你好<收件人>，」+ 正文 +「此致敬礼，」+ Account 页设置的署名；模型自带/缺失的称呼和落款都会被剥掉重加。署名默认取邮箱前缀，可在 Account 页改。
 - token 过期（invalid_grant）自动进入「重新登录」状态；不读系统通讯录、不申请 READ_CONTACTS。
-- 邮件版式统一由 `EmailBodyFormatter` 拼「你好<收件人>，/ 正文 / 此致敬礼，/ 署名」；模型只写正文主体，署名可在 Account 页设置。
 
 **下一步（建议顺序）**：
-1. 按 §11 建 Google Cloud OAuth client、注入 client ID、真机跑 M4 验收。
-2. 验收通过后把 M4 标完成，再进 M5（Agent 工具循环）；M4 的 use case 已按可包装成 `@Tool` 的粒度拆好。
-3. M5/M6 按原计划。
+1. 先做原生工具调用 spike，再按 `docs/m5-email-agent-plan.md` 实施 Gmail 回复 Agent（只读、5 次工具调用/60 秒、`ask_user`、证据面板）。
+3. M4 剩余验收项（新邮件发送、token 重登、统一版式）与 M5 其他项、M6 按原计划。
 
 **构建与验证**：
 ```bash
@@ -50,6 +48,7 @@ GRADLE_USER_HOME="$PWD/.gradle-home" ANDROID_USER_HOME="$PWD/.android-home" \
 **给接手人的入口**：
 - 计划与决策：本文件 §5.2（回复）、§5.3（工具层）、§5.4（Room）、§5.5（短信）、§5.6（Gmail）、§7（里程碑）、§9（决策）。
 - M4 交接：§11 与 `docs/m4-gmail-handoff.md`（人工建 OAuth client、注入 client ID、真机验收）。
+- M5 邮件 Agent 计划：`docs/m5-email-agent-plan.md`（待确认，未开工）。
 - 关键代码：`ui/inbox`、`ui/reply`、`ui/gmail`、`domain/summary`、`domain/reply`、`domain/mail`、`data/sms`、`data/gmail`、`core/llm`。
 - 约束与坑：`AGENTS.md`。
 
@@ -310,7 +309,12 @@ System prompt 三条硬约束：
 - 简短语气单独约束：只回确认词或 2–10 字短答（好的/收到/没问题/去不了），不复述原文；`ShortReplyGuard` 用长度 + 原文 6 字连续片段检测复读，命中后重试一次，仍复读则提示用户改语气或手动编辑。
 - M3 草稿暂存在 ReplyViewModel 内存（转屏保留，进程死亡丢失）；发送后的正文写 `send_log`。草稿历史表留到后续需要时再加。
 
-### 5.3 Agent 工具层（M4 预留，M5 落地）
+### 5.3 Agent 工具层（M4 预留，M5 实施中）
+
+> **2026-12-17 变更：先做 Gmail 回复 Agent 子项**，详细计划见 [`docs/m5-email-agent-plan.md`](m5-email-agent-plan.md)。
+> 与下面旧草案的差异：v1 仅 Gmail、只读、无发送/写工具；原生工具调用改用
+> `automaticToolCalling = false` 手动循环；上限 5 次工具调用/60 秒活跃时间；新增 `ask_user` 中途补信息与证据面板。
+> 下面的 M5 通用工具表保留作后续参考，不直接按它实施。
 
 用 LiteRT-LM 的 `@Tool` + `ToolSet` 反射注册（`automaticToolCalling = true`），工具全部在本地执行：
 
@@ -498,7 +502,7 @@ M1 声明/请求 `READ_SMS`；M3 已加 `SEND_SMS` 并在回复页按需请求�
 | **M2 摘要（已完成）** | 按会话聚合、只摘要未闭环会话、批量、缓存、规则预筛、Inbox 会话卡片（分类/紧急度/待回复） | 20 条真实样本 summary 可读率 ≥ 90%，JSON 解析失败率 < 5% | 2 d |
 | **M3 短信回复（已完成；prompt 重构待体验复测）** | 三种语气草稿、用户编辑、让模型按需求修改、确认发送、`SmsManager` 分段发送 + sent 回执、`send_log` 闭环 | 能对短信完成一次「生成→改→发」闭环，失败有明确原因 | 2–3 d |
 | **M4 Gmail（代码完成，待真机）** | OAuth 登录与令牌管理、未读同步与 MIME 解析、回复、**新邮件起草 + 收件人解析 + 发送** | 说「给张伟写封邮件说周四会议改周五」能走完 候选确认→草稿→发送；token 过期能自动引导重登 | 3–4 d |
-| **M5 Agent** | 工具循环、批量处理未读、规则预筛（验证码/垃圾）、设置页（模型/后端/自动发送开关） | 「帮我处理今天的未读」一句话跑通 | 3 d |
+| **M5 Agent（先做邮件回复 Agent）** | Gmail 回复 Agent：只读搜索/线程工具、5 次工具调用/60 秒、`ask_user`、证据来源；之后再做工具循环、批量未读、设置页 | 复杂邮件能自主查历史并生成带证据的回复；简单邮件仍走普通生成 | 邮件 Agent 约 5–8 d，其余另估 |
 | **M6 打磨** | 模型管理（多档下载/切换/删除）、GPU 兼容名单与降级、性能与电量、隐私说明、上架合规 | 4 款不同 SoC 真机不崩；APK + 模型流程可交付 | 3 d |
 
 MVP = M0–M4（约 11–14 个工作日）；完整 Agent ≈ 19 个工作日。
@@ -551,6 +555,10 @@ MVP = M0–M4（约 11–14 个工作日）；完整 Agent ≈ 19 个工作日�
   失败还能在 Gmail 草稿箱找回；不做自动发送。
 - **M4/M5 边界**：M4 只做 UI 能力和 use case，不注册 LiteRT-LM `ToolSet`；工具循环、确认令牌、
   批量未读、设置页归 M5。
+- **M5 邮件回复 Agent（2026-12-17）**：只做 Gmail 回复，邮件/短信工具分离；v1 只读工具、无发送；
+  使用原生工具调用但 `automaticToolCalling=false` 自己控制循环；上限 5 次工具调用/60 秒活跃时间
+  （等待 `ask_user` 不计时）；提供 `ask_user` 中途补信息；证据只在 UI 展示，不写进正文；
+  用户按邮件手动选择普通/Agent 模式。详见 `docs/m5-email-agent-plan.md`。
 
 待定：
 

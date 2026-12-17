@@ -4,7 +4,7 @@ Android 端侧 AI 助理：本地 LiteRT-LM 模型读短信（后续 Gmail），
 
 ## 当前进度
 
-**M0–M3 已完成；M4 Gmail 代码完成，等待 OAuth client 配置与真机验收。** 详细的验收记录、决策和坑都在 [docs/litert-agent-plan.md](docs/litert-agent-plan.md) §0 和 §5，人工操作见 [docs/m4-gmail-handoff.md](docs/m4-gmail-handoff.md)。
+**M0–M3 已完成；M4 Gmail 真机主流程已跑通（登录/收件箱/回复生成），M5 邮件回复 Agent 口径已确认、实施中。** 详细的验收记录、决策和坑都在 [docs/litert-agent-plan.md](docs/litert-agent-plan.md) §0 和 §5；M5 计划见 [docs/m5-email-agent-plan.md](docs/m5-email-agent-plan.md)。
 
 | 阶段 | 状态 | 内容 |
 |---|---|---|
@@ -12,9 +12,9 @@ Android 端侧 AI 助理：本地 LiteRT-LM 模型读短信（后续 Gmail），
 | M1 | ✅ | READ_SMS、Room、历史短信 + 已发送、按需同步、无后台监听 |
 | M2 | ✅ | 按会话摘要、只处理未回复会话、分类/紧急度、摘要缓存 |
 | M3 | ✅ 核心闭环 | 三语气回复、可编辑、按指令改写、确认发送、分段 + sent 回执 |
-| M4 | 🟡 代码完成 | Gmail OAuth、未读同步、MIME、回复/新邮件起草 + 收件人解析 + 发送 |
+| M4 | 🟡 真机主流程已通 | Gmail OAuth、未读同步、MIME、回复/新邮件起草 + 收件人解析 + 发送 |
 
-M3 的回复 prompt 已重构为「场景 few-shot + 同 thread 历史参考」。M4 需要一个 Google Cloud Android OAuth client：在 `local.properties` 写 `gmail.clientId=…apps.googleusercontent.com` 后重新构建安装；具体步骤见交接文档。
+M3 的回复 prompt 已重构为「场景 few-shot + 同 thread 历史参考」。M4 需要一个 Google Cloud Android OAuth client：在 `local.properties` 写 `gmail.clientId=…apps.googleusercontent.com` 后重新构建安装；具体步骤见交接文档。M5 先做 Gmail 回复 Agent（只读工具、5 次工具调用/60 秒、`ask_user`、证据来源），计划待确认。
 
 ## 快速开始
 
@@ -53,6 +53,7 @@ app/src/main/java/com/yty/localagent/
 ## 文档
 
 - [实现计划与进度快照](docs/litert-agent-plan.md)
+- [M5 邮件回复 Agent 实现计划（待确认）](docs/m5-email-agent-plan.md)
 - [工作约定与已知坑](AGENTS.md)
 
 ## 已知限制
