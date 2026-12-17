@@ -1,6 +1,6 @@
 # LocalAgent 实现计划：LiteRT-LM 本地「邮件/短信摘要 + 自动回复」助理
 
-> 状态：M0–M3 已完成；M4 Gmail 真机主要流程已跑通（登录/收件箱/回复生成），M5 邮件回复 Agent 计划已确认、实施中（见 `docs/m5-email-agent-plan.md`）。
+> 状态：M0–M3 已完成；M4 Gmail 真机主要流程已跑通（登录/收件箱/回复生成），M5 邮件回复 Agent 代码完成，等待真机验证（见 `docs/m5-email-agent-plan.md` / `docs/m5-email-agent-handoff.md`）。
 > 目标平台：Android，纯端侧推理（LiteRT-LM），不依赖云端 LLM
 > 相关文档：[LiteRT-LM Overview](https://developers.google.com/edge/litert-lm/overview) · [Android Kotlin 指南](https://developers.google.com/edge/litert-lm/android) · [litert-community 模型](https://huggingface.co/litert-community)
 
@@ -8,7 +8,7 @@
 
 ## 0. 进度快照（2026-12-17，接手先看这里）
 
-**当前状态：M0–M3 已完成；M4 Gmail 已实现，真机登录、收件箱、回复生成/指令改稿已跑通；M5 邮件回复 Agent 模式已确认口径，开始实施。** 当前真机模型已换到 2026-12-14 版 `gemma-4-E4B-it.litertlm`，Model probe 显示工具调用 supported，`supports_function_calling: true`。
+**当前状态：M0–M3 已完成；M4 Gmail 已实现，真机登录、收件箱、回复生成/指令改稿已跑通；M5 邮件回复 Agent 模式已实现并通过构建/单测/lint，等待真机验证。** 当前真机模型已换到 2026-12-14 版 `gemma-4-E4B-it.litertlm`，Model probe 显示工具调用 supported，`supports_function_calling: true`。
 
 | 里程碑 | 状态 | 已验收/落地 |
 |---|---|---|
@@ -17,7 +17,7 @@
 | M2 摘要 | ✅ 完成 | 按 thread 聚合、只摘要未闭环会话、3 会话/批、缓存、规则预筛、分类/紧急度/待回复；DB v4；已按真机反馈收尾 |
 | M3 回复 | ✅ 核心闭环完成 | 三语气、可编辑、按指令改写、确认发送、SmsManager 分段 + sent 回执、send_log 闭环；DB v5；真机发送成功 |
 | M4 Gmail | 🟡 真机主流程已通 | AppAuth OAuth + Keystore token / 未读同步 / MIME 解析 / 线程内回复 / 新邮件起草 + 收件人解析 + 草稿发送；DB v6；登录/收件箱/回复生成已真机验证 |
-| M5 Agent | 🟡 实施中 | 先做 Gmail 回复 Agent（只读工具/5 次调用/60 秒/ask_user/证据）；其余工具循环/批量未读/设置随后 |
+| M5 Agent | 🟡 代码完成，待真机 | 先做 Gmail 回复 Agent（只读工具/5 次调用/60 秒/ask_user/证据）；其余工具循环/批量未读/设置随后 |
 | M6 打磨 | 未开始 | 模型管理 / 兼容性 / 合规 |
 
 **当前真机配置**：Redmi K70 Pro，`gemma-4-E4B-it.litertlm` 2026-12-14 版（约 3.49 GB，含最新 Gemma4 chat template 与 `supports_function_calling: true`），GPU 加载约 10 s、PSS 约 1.29 GB，`maxNumTokens=4096`。0.6B 只保留链路冒烟。
@@ -33,7 +33,7 @@
 - token 过期（invalid_grant）自动进入「重新登录」状态；不读系统通讯录、不申请 READ_CONTACTS。
 
 **下一步（建议顺序）**：
-1. 先做原生工具调用 spike，再按 `docs/m5-email-agent-plan.md` 实施 Gmail 回复 Agent（只读、5 次工具调用/60 秒、`ask_user`、证据面板）。
+1. 真机验证 M5 邮件回复 Agent：先跑 Model probe 的 Test tool calling，再跑普通/复杂邮件、ask_user、取消和证据面板（见 `docs/m5-email-agent-handoff.md`）。
 3. M4 剩余验收项（新邮件发送、token 重登、统一版式）与 M5 其他项、M6 按原计划。
 
 **构建与验证**：

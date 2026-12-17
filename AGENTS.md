@@ -2,7 +2,7 @@
 
 **项目**：LocalAgent — Android 端侧 AI 助理。用 LiteRT-LM 在手机上跑本地 LLM，做短信/Gmail 的摘要、回复，以及「给指定的人写封邮件」。
 **包名**：`com.yty.localagent` · **计划书**：[docs/litert-agent-plan.md](docs/litert-agent-plan.md)（方向变更先改计划书，再改代码）
-**当前进度**：M0–M3 已完成；M4 Gmail 真机主要流程已跑通（登录/收件箱/回复生成），M5 邮件回复 Agent 口径已确认、开始实施（计划见 `docs/m5-email-agent-plan.md`）。接手先看计划书 §0、`docs/m4-gmail-handoff.md` 和 `docs/m5-email-agent-plan.md`。
+**当前进度**：M0–M3 已完成；M4 Gmail 真机主要流程已跑通（登录/收件箱/回复生成），M5 邮件回复 Agent 代码完成、构建/单测/lint 通过，等待真机验证（计划见 `docs/m5-email-agent-plan.md`，交接见 `docs/m5-email-agent-handoff.md`）。接手先看计划书 §0、`docs/m4-gmail-handoff.md` 和 `docs/m5-email-agent-plan.md`。
 
 ---
 

@@ -1,6 +1,6 @@
 # M5 子项：Gmail 回复 Agent 模式实现计划
 
-> 状态：**已确认，实施中**（2026-12-17；默认口径已由用户确认）
+> 状态：**代码完成，待真机验证**（2026-12-17；构建/单测/lint 通过，原生工具调用与 UI 待真机验收）
 > 前置：M4 Gmail；LiteRT-LM 0.20.1；`gemma-4-E4B-it.litertlm` 2026-12-14 版（`supports_function_calling: true`）
 > 相关：[主计划](litert-agent-plan.md) · [M4 交接](m4-gmail-handoff.md)
 
@@ -279,7 +279,36 @@ spike 通过再进入完整循环实现。
 
 ---
 
-## 12. 当前真机前提（已确认）
+## 12. 当前实现进度（2026-12-17）
+
+已落地：
+
+- `core/llm`：`LocalLlm.openToolSession` 跨轮工具会话（`automaticToolCalling=false`、`Message.toolCalls` /
+  `Content.ToolResponse` / `Message.tool`），会话期间独占引擎；Probe 页新增 **Test tool calling** 诊断按钮。
+- `data/gmail`：`GmailApi.searchMessages` / `getThread`，`GmailRepository.searchMail` / `getThread` / `getMail`，
+  历史邮件缓存（`unread=false`）、离线本地搜索兜底；不查短信表。
+- `domain/mail/agent`：`OpenApiTool` 四个工具 schema（`search_mail`/`get_thread`/`get_mail`/`ask_user`）、
+  `GmailEmailAgentToolbox`（手动分派、证据、用户输入、错误映射）、`EmailReplyAgentUseCase`（5 次调用/
+  60 秒活跃预算/最终生成预留/取消/证据）、`EmailAgentPromptBuilder`；最终草稿仍走现有回复 prompt +
+  证据 + `EmailBodyFormatter`。
+- `ui/gmail`：普通/Agent 模式切换、进度/计时/取消、`ask_user` 弹窗、证据面板；证据只展示不改正文。
+- 测试：JVM 单测 126 个通过（Agent 循环用假模型/假工具覆盖 5 次上限、时间预留、等待用户暂停计时、
+  取消/异常关闭、无证据回退、最终超时；另有 Gmail 查询构造/API/MIME/提示词测试）。
+
+实现上的取舍：
+
+- 工具 schema 用 `OpenApiTool`（显式 JSON schema），执行由 `GmailEmailAgentToolbox` 用 suspend
+  服务手动分派；没有使用 `@Tool`/`ToolSet` 自动反射，因为自动模式无法在轮间暂停问用户。
+- 当前线程在 Agent 开始时自动预取（不计入 5 次工具调用）；`prefetch` 只把线程内容放进首轮 prompt，
+  证据仍记录全部邮件。
+- 受 4096 context 限制，工具结果做了截断：搜索不返回正文、线程默认 3 封（最多 5）/正文 400 字符、
+  `get_mail` 正文 1200 字符、最终证据最多 4 条/约 1600 字符；真机验证后再调。
+- 最终回复是**另外一次生成**（不采信模型在规划阶段的文字）；Agent 会话先关闭再生成最终草稿。
+
+待真机验证：Probe 工具调用、简单/复杂邮件、`ask_user`、取消、证据展示、60 秒/5 轮上限；
+详见 `docs/m5-email-agent-handoff.md`。
+
+## 13. 当前真机前提（已确认）
 
 - `gemma-4-E4B-it.litertlm` 已更新到 2026-12-14 版，`supports_function_calling: true`，
   Model probe 显示工具调用 supported。

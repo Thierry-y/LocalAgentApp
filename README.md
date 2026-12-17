@@ -4,7 +4,7 @@ Android 端侧 AI 助理：本地 LiteRT-LM 模型读短信（后续 Gmail），
 
 ## 当前进度
 
-**M0–M3 已完成；M4 Gmail 真机主流程已跑通（登录/收件箱/回复生成），M5 邮件回复 Agent 口径已确认、实施中。** 详细的验收记录、决策和坑都在 [docs/litert-agent-plan.md](docs/litert-agent-plan.md) §0 和 §5；M5 计划见 [docs/m5-email-agent-plan.md](docs/m5-email-agent-plan.md)。
+**M0–M3 已完成；M4 Gmail 真机主流程已跑通（登录/收件箱/回复生成），M5 邮件回复 Agent 代码完成、等待真机验证。** 详细的验收记录、决策和坑都在 [docs/litert-agent-plan.md](docs/litert-agent-plan.md) §0 和 §5；M5 计划见 [docs/m5-email-agent-plan.md](docs/m5-email-agent-plan.md)。
 
 | 阶段 | 状态 | 内容 |
 |---|---|---|
@@ -53,7 +53,8 @@ app/src/main/java/com/yty/localagent/
 ## 文档
 
 - [实现计划与进度快照](docs/litert-agent-plan.md)
-- [M5 邮件回复 Agent 实现计划（待确认）](docs/m5-email-agent-plan.md)
+- [M5 邮件回复 Agent 实现计划](docs/m5-email-agent-plan.md)
+- [M5 邮件回复 Agent 真机验证交接](docs/m5-email-agent-handoff.md)
 - [工作约定与已知坑](AGENTS.md)
 
 ## 已知限制
