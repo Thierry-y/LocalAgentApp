@@ -31,6 +31,7 @@
 - 邮件正文/主题走模型 prompt，硬约束不编造日期/金额/承诺；正文 ≤300 字纯文本。
 - **统一邮件版式**：模型只写正文主体，`EmailBodyFormatter` 统一拼「你好<收件人>，」+ 正文 +「此致敬礼，」+ Account 页设置的署名；模型自带/缺失的称呼和落款都会被剥掉重加。署名默认取邮箱前缀，可在 Account 页改。
 - token 过期（invalid_grant）自动进入「重新登录」状态；不读系统通讯录、不申请 READ_CONTACTS。
+- **待回复列表（2026-12-27）**：Gmail 列表改为「待回复」而不是「未读」；同步最近 7 天收件箱线程（最多 20 个），用线程内更晚的 SENT 邮件算 `needs_reply`（DB v7）。已读但未回的邮件保留；打开只标已读；本 App 回复发送后才把该线程清出待回复。
 
 **下一步（建议顺序）**：
 1. 真机验证 M5 邮件回复 Agent：先跑 Model probe 的 Test tool calling，再跑普通/复杂邮件、ask_user、取消和证据面板（见 `docs/m5-email-agent-handoff.md`）。
@@ -451,6 +452,12 @@ M1 声明/请求 `READ_SMS`；M3 已加 `SEND_SMS` 并在回复页按需请求�
   自带的「你好…」「此致/敬礼」「Best regards」等，按固定模板重加「你好<收件人>，/ 正文 /
   此致敬礼，/ 署名」。回复用原邮件发件人名，新邮件用选中的收件人名；名字缺失或本身是邮箱时
   退回「你好，」。
+- **待回复（2026-12-27 追加）**：列表从 `unread` 改成 `needs_reply`。收件箱同步改为
+  `in:inbox newer_than:7d`，对每个去重后的线程调用 `threads.get`（含 SENT），由
+  `GmailReplyState` 计算每条来信后面是否有 SENT 邮件；最多 20 个线程。打开邮件仍走
+  `markRead`，但不改 `needs_reply`；本 App 发送回复后调用 `markThreadReplied` 清掉该线程；
+  Gmail 里外部回复过的邮件会在下次同步/Agent 拉线程时被纠正。已知限制：只主动同步最近 7 天/20 个线程，
+  更早的邮件若之前已缓存会保留，否则需要 Agent 搜索或后续分页。
 - M4 不注册 §5.3 的 ToolSet：Agent 工具循环留到 M5；`ComposeEmailUseCase` /
   `GmailRepository` / `RecipientRepository` 已按「可直接包成 `@Tool`」的粒度拆开。
 - 未做/已知限制：不做 history 增量；不读通讯录/拼音；不发 HTML；不做附件与多人收件；

@@ -128,6 +128,7 @@
 | Gemma4 探针显示 Tool calling: not supported | 模型文件是 2026-12-14 之前的旧版，LlmMetadata 没写 `supports_function_calling` | 下载当前 `gemma-4-E4B-it.litertlm`（约 3.49 GB，SHA `5fe10535…`）替换后重新加载；不要改探针代码去绕过 |
 | 原生工具自动循环跑飞/无法控制轮数 | `automaticToolCalling=true` 的内部上限是 25 | 用 `automaticToolCalling=false`，按 `Message.toolCalls` → `Content.ToolResponse` → `Message.tool(...)` 自己控制；M5 计划上限 5 次工具调用/60 秒 |
 | 邮件 Agent 查到短信内容 | 两个系统必须独立 | 邮件 Agent 的工具执行器只注入 Gmail 仓库，不注入 `MessageDao`；不要在 prompt 里合并短信 |
+| 已读邮件从 Gmail 列表里消失 / 不能回复 | 旧列表按 `unread=1` 过滤，打开即标已读 | 列表按 `needs_reply=1`（DB v7）；同步最近 7 天/20 个线程并用 SENT 邮件计算；打开只标已读，本 App 发送回复后才清除。不要改回按 unread 过滤 |
 
 ---
 
