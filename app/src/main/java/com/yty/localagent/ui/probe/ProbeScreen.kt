@@ -295,6 +295,15 @@ private fun InspectionRows(inspection: ModelInspection) {
             style = MaterialTheme.typography.bodySmall,
         )
         Text(
+            text = stringResource(
+                R.string.probe_vision,
+                stringResource(
+                    if (inspection.supportsVision) R.string.probe_yes else R.string.probe_no,
+                ),
+            ),
+            style = MaterialTheme.typography.bodySmall,
+        )
+        Text(
             text = stringResource(R.string.probe_sha256),
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,

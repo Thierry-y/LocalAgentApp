@@ -25,7 +25,7 @@
     <string name="probe_status_loading">Loading %1$s on %2$s…</string>
     <string name="probe_status_ready">%1$s · %2$s</string>
     <string name="probe_status_failed">Failed: %1$s</string>
-    <string name="probe_fallback">GPU unavailable, fell back to CPU: %1$s</string>
+    <string name="probe_fallback">Fallback: %1$s</string>
 
     <string name="probe_prompt">Prompt</string>
     <string name="probe_generate">Generate</string>
@@ -55,8 +55,8 @@
     <string name="action_back">Back</string>
 
     <string name="inbox_title">Inbox</string>
-    <string name="inbox_permissions">Permissions</string>
-    <string name="inbox_open_probe">Model probe</string>
+    <string name="inbox_permissions">Access</string>
+    <string name="inbox_open_probe">Models</string>
     <string name="inbox_open_gmail">Email</string>
     <string name="inbox_sync">Sync</string>
     <string name="inbox_import_history">Import last 90 days</string>
@@ -314,4 +314,64 @@
     <string name="gmail_agent_evidence_search">Gmail search</string>
     <string name="gmail_agent_evidence_mail">Opened mail</string>
     <string name="gmail_agent_evidence_local">Local cache</string>
+
+    <!-- M6 multimodal chat -->
+    <string name="inbox_open_chat">AI chat</string>
+    <string name="chat_new">New chat</string>
+    <string name="chat_history">Conversation history</string>
+    <string name="chat_title_image">Image chat</string>
+    <string name="chat_delete">Delete</string>
+    <string name="chat_delete_title">Delete this conversation?</string>
+    <string name="chat_delete_body">Messages and images in this conversation will be removed from this device.</string>
+    <string name="chat_cancel">Cancel</string>
+    <string name="chat_no_conversations">No conversations yet.</string>
+    <string name="chat_empty_title">What can I help you with?</string>
+    <string name="chat_empty_body">Ask questions, write code, or analyze images. Everything runs on this device.</string>
+    <string name="chat_input_placeholder">Message LocalAgent…</string>
+    <string name="chat_send">Send</string>
+    <string name="chat_stop">Stop</string>
+    <string name="chat_attach_image">Attach image</string>
+    <string name="chat_remove_image">Remove image</string>
+    <string name="chat_copy">Copy</string>
+    <string name="chat_copied">Copied</string>
+    <string name="chat_regenerate">Regenerate</string>
+    <string name="chat_typing">Replying…</string>
+    <string name="chat_model_idle">Model not loaded.</string>
+    <string name="chat_model_loading">Loading model…</string>
+    <string name="chat_model_failed">Model failed: %1$s</string>
+    <string name="chat_model_retry">Retry</string>
+    <string name="chat_no_model">No model selected. Import or choose one on the model page.</string>
+    <string name="chat_open_model_page">Model page</string>
+    <string name="chat_vision_on">Vision</string>
+    <string name="chat_vision_off">Text only</string>
+    <string name="chat_vision_required">The current model does not support images.</string>
+    <string name="chat_context_usage">Context %1$d / %2$d</string>
+    <string name="chat_context_trimmed">Earlier messages are kept in history but no longer sent to the model.</string>
+    <string name="chat_context_trimmed_short">Context trimmed</string>
+    <string name="chat_image_preview">Image preview</string>
+    <string name="chat_image_missing">Image unavailable</string>
+    <string name="chat_close">Close</string>
+    <string name="chat_copy_code">Copy code</string>
+    <string name="chat_response_cancelled">Stopped</string>
+    <string name="chat_response_failed">Generation failed</string>
+    <string name="chat_assistant_label">Assistant</string>
+    <string name="chat_dismiss">Dismiss</string>
+    <string name="chat_suggestion_1">Explain on-device LLMs in three sentences</string>
+    <string name="chat_suggestion_2">Write a short Kotlin coroutine example</string>
+    <string name="chat_suggestion_3">Write a short poem about autumn</string>
+    <string name="chat_loading_conversation">Loading conversation…</string>
+    <string name="chat_model_busy">The model is busy with another task. Stop it first.</string>
+    <string name="chat_model_not_ready">The model is not ready yet.</string>
+    <string name="chat_image_loading">Still processing the image.</string>
+    <string name="chat_max_images">You can attach up to %1$d images per message.</string>
+    <string name="chat_image_import_failed">Could not read that image.</string>
+    <string name="chat_image_only_prompt">Describe this image.</string>
+    <string name="chat_message_too_long">This message is too long for the local context window. Shorten it and try again.</string>
+    <string name="chat_error_prefix">Generation failed: %1$s</string>
+    <string name="chat_empty_reply">The model returned an empty reply.</string>
+    <string name="chat_session_lost">The model session was closed by another task. Tap Regenerate to try again.</string>
+    <string name="chat_stop_first">Stop the current response first.</string>
+    <string name="chat_conversation_missing">This conversation no longer exists.</string>
+    <string name="chat_conversation_delete_failed">Could not delete this conversation.</string>
+    <string name="probe_vision">Vision: %1$s</string>
 </resources>

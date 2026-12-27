@@ -1,0 +1,220 @@
+package com.yty.localagent.ui.chat
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.yty.localagent.R
+import com.yty.localagent.domain.chat.MarkdownBlock
+import com.yty.localagent.domain.chat.MarkdownParser
+
+/**
+ * 轻量 Markdown 渲染。只做常用语法；表格、数学公式、图片语法按普通文本处理。
+ * 流式时文本每来一个 chunk 都会重新解析，文本量很小，暂不做增量解析。
+ */
+@Composable
+fun MarkdownText(
+    markdown: String,
+    modifier: Modifier = Modifier,
+) {
+    val blocks = remember(markdown) { MarkdownParser.parseBlocks(markdown) }
+    Column(
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        for (block in blocks) {
+            MarkdownBlockView(block)
+        }
+    }
+}
+
+@Composable
+private fun MarkdownBlockView(block: MarkdownBlock) {
+    when (block) {
+        is MarkdownBlock.Paragraph -> InlineMarkdown(
+            text = block.text,
+            style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 24.sp),
+        )
+        is MarkdownBlock.Heading -> InlineMarkdown(
+            text = block.text,
+            style = when (block.level) {
+                1 -> MaterialTheme.typography.headlineSmall
+                2 -> MaterialTheme.typography.titleLarge
+                else -> MaterialTheme.typography.titleMedium
+            }.copy(fontWeight = FontWeight.SemiBold),
+        )
+        is MarkdownBlock.CodeBlock -> CodeBlockView(block)
+        is MarkdownBlock.BulletList -> Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            for (item in block.items) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(text = "•", style = MaterialTheme.typography.bodyLarge)
+                    InlineMarkdown(
+                        text = item,
+                        modifier = Modifier.weight(1f),
+                        style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 24.sp),
+                    )
+                }
+            }
+        }
+        is MarkdownBlock.NumberedList -> Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            block.items.forEachIndexed { index, item ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = "${index + 1}.",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    InlineMarkdown(
+                        text = item,
+                        modifier = Modifier.weight(1f),
+                        style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 24.sp),
+                    )
+                }
+            }
+        }
+        is MarkdownBlock.Quote -> Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(IntrinsicSize.Min),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .width(3.dp)
+                    .fillMaxHeight()
+                    .background(
+                        MaterialTheme.colorScheme.primary.copy(alpha = 0.45f),
+                        RoundedCornerShape(2.dp),
+                    ),
+            )
+            InlineMarkdown(
+                text = block.text,
+                modifier = Modifier.weight(1f),
+                style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 22.sp),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        is MarkdownBlock.Rule -> HorizontalDivider(
+            modifier = Modifier.padding(vertical = 4.dp),
+        )
+    }
+}
+
+@Composable
+private fun CodeBlockView(block: MarkdownBlock.CodeBlock) {
+    val context = LocalContext.current
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 12.dp, end = 4.dp, top = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = block.language,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(modifier = Modifier.weight(1f))
+            TextButton(onClick = { copyPlainText(context, block.code) }) {
+                Text(stringResource(R.string.chat_copy_code))
+            }
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(start = 12.dp, end = 12.dp, bottom = 10.dp),
+        ) {
+            SelectionContainer {
+                Text(
+                    text = block.code,
+                    style = MaterialTheme.typography.bodySmall.copy(
+                        fontFamily = FontFamily.Monospace,
+                        lineHeight = 20.sp,
+                    ),
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun InlineMarkdown(
+    text: String,
+    style: TextStyle,
+    modifier: Modifier = Modifier,
+    color: Color = Color.Unspecified,
+) {
+    val codeBackground = MaterialTheme.colorScheme.surfaceVariant
+    val linkColor = MaterialTheme.colorScheme.primary
+    val annotated = remember(text, codeBackground, linkColor) {
+        buildAnnotatedString {
+            for (span in MarkdownParser.parseInline(text)) {
+                val spanStyle = SpanStyle(
+                    fontWeight = if (span.bold) FontWeight.Bold else null,
+                    fontStyle = if (span.italic) FontStyle.Italic else null,
+                    fontFamily = if (span.code) FontFamily.Monospace else null,
+                    background = if (span.code) codeBackground else Color.Unspecified,
+                    color = if (span.link != null) linkColor else Color.Unspecified,
+                    textDecoration = if (span.link != null) TextDecoration.Underline else null,
+                )
+                withStyle(spanStyle) { append(span.text) }
+            }
+        }
+    }
+    SelectionContainer {
+        Text(
+            text = annotated,
+            modifier = modifier,
+            style = style,
+            color = color,
+        )
+    }
+}

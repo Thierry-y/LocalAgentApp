@@ -4,6 +4,8 @@ import android.app.Application
 import android.content.Context
 import com.yty.localagent.core.llm.LocalLlm
 import com.yty.localagent.core.llm.ModelStore
+import com.yty.localagent.data.chat.ChatImageStore
+import com.yty.localagent.data.chat.ChatRepository
 import com.yty.localagent.data.db.AppDatabase
 import com.yty.localagent.data.db.SendLogRepository
 import com.yty.localagent.data.db.ThreadSummaryRepository
@@ -40,6 +42,11 @@ class AppContainer(context: Context) {
     val localLlm = LocalLlm(context)
 
     val database = AppDatabase.build(context)
+
+    // M6：多模态对话。聊天表独立，不混短信/Gmail。
+    val chatImageStore = ChatImageStore(context)
+    val chatRepository = ChatRepository(database, chatImageStore)
+
     val smsReader = SmsReader(context)
     val smsRepository = SmsRepository(database.messageDao(), smsReader)
     val threadSummaryRepository = ThreadSummaryRepository(database.threadSummaryDao())

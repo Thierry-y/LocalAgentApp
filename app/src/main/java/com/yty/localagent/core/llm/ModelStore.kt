@@ -28,6 +28,7 @@ data class ModelInspection(
     val maxContextTokens: Int,
     val modelType: String,
     val supportsTools: Boolean,
+    val supportsVision: Boolean,
     val sha256: String?,
 )
 
@@ -154,10 +155,12 @@ class ModelStore(context: Context) {
         }
         info.use {
             val capability = it as? LlmCapability
+            val modalities = runCatching { it.inputModalities() }.getOrNull()
             ModelInspection(
                 maxContextTokens = it.maxContextTokens(),
                 modelType = it.modelType.name,
                 supportsTools = capability?.supportsFunctionCalling() ?: false,
+                supportsVision = modalities?.vision ?: false,
                 sha256 = cachedHash(model),
             )
         }

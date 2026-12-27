@@ -2,7 +2,7 @@
 
 **项目**：LocalAgent — Android 端侧 AI 助理。用 LiteRT-LM 在手机上跑本地 LLM，做短信/Gmail 的摘要、回复，以及「给指定的人写封邮件」。
 **包名**：`com.yty.localagent` · **计划书**：[docs/litert-agent-plan.md](docs/litert-agent-plan.md)（方向变更先改计划书，再改代码）
-**当前进度**：M0–M3 已完成；M4 Gmail 真机主要流程已跑通（登录/收件箱/回复生成），M5 邮件回复 Agent 代码完成、构建/单测/lint 通过，等待真机验证（计划见 `docs/m5-email-agent-plan.md`，交接见 `docs/m5-email-agent-handoff.md`）。接手先看计划书 §0、`docs/m4-gmail-handoff.md` 和 `docs/m5-email-agent-plan.md`。
+**当前进度**：M0–M3 已完成；M4 Gmail 真机主要流程已跑通（登录/收件箱/回复生成），M5 邮件回复 Agent 代码完成、构建/单测/lint 通过，等待真机验证；M6 多模态对话页代码完成、构建/单测/lint 通过，等待真机验收（计划 `docs/m6-chat-plan.md`，交接 `docs/m6-chat-handoff.md`）。接手先看计划书 §0、`docs/m4-gmail-handoff.md`、`docs/m5-email-agent-plan.md` 和 `docs/m6-chat-handoff.md`。
 
 ---
 
@@ -89,7 +89,8 @@
   绑定包名 + 签名 SHA-1，改完必须重新安装 APK。没配置时 App 可编译，Gmail 页会提示未配置。
 - **Gmail token**：AppAuth `AuthState` 经 Android Keystore AES-256-GCM 加密后存 SharedPreferences；
   不要改成普通 prefs，也不要把 token 写日志。
-- **Gmail 表**：`gmail_messages` / `recipients`（DB v6），不要复用短信 `messages` 表。
+- **Gmail 表**：`gmail_messages` / `recipients`（当前 DB v8），不要复用短信 `messages` 表。
+- **聊天表**：`chat_conversations` / `chat_messages`（DB v8），图片路径存 JSON、文件在 `filesDir/chat_images`；不要复用短信/Gmail 表。
 - **短信权限**：M1 读历史要 `READ_SMS`；M3 发回复再请求 `SEND_SMS`；`RECEIVE_SMS` 随实时监听一起推迟（按需拉取）。K70 Pro 实测直接请求即可，受限设置只作为被拒后的排查入口。
 
 ---
@@ -118,6 +119,7 @@
 | `~/.gradle/.../*.lck` 只读文件系统 | 当前沙箱把家目录挂成只读 | 见 §5 的 `GRADLE_USER_HOME` |
 | `Unable to create debug keystore in /home/<user>/.android` | 家目录只读，签名要写 `~/.android` | 见 §5 的 `ANDROID_USER_HOME` |
 | 构建报找不到 Gradle 发行版 | wrapper 要往 `~/.gradle/wrapper` 写锁 | 同上，换 `GRADLE_USER_HOME` |
+| `java.nio.file.FileSystemException: ~/.local/share/kotlin/daemon/...tmp: 只读文件系统` | Kotlin daemon 要写家目录 | 加 `XDG_DATA_HOME="$PWD/build/xdg-data"`（`build/` 已忽略） |
 | IDE 配置出现在 diff 里 | Android Studio 自动改 `.idea/` | 不要提交 `.idea/` 变更 |
 | Gmail 登录报 `redirect_uri_mismatch` / `invalid_client` | OAuth client 不是 Android 类型，或包名/SHA-1 与安装的 APK 不一致 | 核对 `com.yty.localagent` + 实际 APK 签名；用 `apksigner verify --print-certs` |
 | Gmail 同步报 401 或 `invalid_grant` | Testing 模式 refresh token 7 天过期/被撤销，或换了 client | Account → Sign out 后重登；网络错误不要清 token |
@@ -129,6 +131,17 @@
 | 原生工具自动循环跑飞/无法控制轮数 | `automaticToolCalling=true` 的内部上限是 25 | 用 `automaticToolCalling=false`，按 `Message.toolCalls` → `Content.ToolResponse` → `Message.tool(...)` 自己控制；M5 计划上限 5 次工具调用/60 秒 |
 | 邮件 Agent 查到短信内容 | 两个系统必须独立 | 邮件 Agent 的工具执行器只注入 Gmail 仓库，不注入 `MessageDao`；不要在 prompt 里合并短信 |
 | 已读邮件从 Gmail 列表里消失 / 不能回复 | 旧列表按 `unread=1` 过滤，打开即标已读 | 列表按 `needs_reply=1`（DB v7）；同步最近 7 天/20 个线程并用 SENT 邮件计算；打开只标已读，本 App 发送回复后才清除。不要改回按 unread 过滤 |
+| 聊天每轮都新建 Conversation / 模型不记得上一轮 | 直接把聊天接到 `LocalLlm.generate()`，它每轮都 createConversation 并 close | 聊天用 `openChatSession()` 长期保留同一个 Conversation；切换会话、离开页面、取消/异常、上下文裁剪时才关闭重建；不要拿 `generate()` 当聊天 |
+| 图片被静默忽略或模型“看不见图” | 模型支持视觉但没配 `visionBackend`，或 `maxNumImages` 未设为正数；也可能模型文件旧 | 加载前用 `ModelInfo.from(path).inputModalities()` 判断；有视觉时 `visionBackend=同文本后端`、`maxNumImages=2`；图片 `Content` 放在文本前；必要时替换带视觉的模型文件 |
+| 0.20.1 找不到 `sendMessageStream` / `Message.finishReason` | 主分支文档比 AAR 新，当前 AAR 是 0.20.1 | 用 `conversation.sendMessageAsync(Message, MessageCallback)` 和 `Flow` 两种重载；0.20.1 的 `Message` 没有 finishReason/executorStats |
+| 取消/报错后继续用同一聊天 Conversation 导致错乱 | cancelProcess 后原生状态不保证回滚（仍有 pending 问题） | 取消/异常后关闭会话，下一轮用 Room 里的历史重新 `openChatSession(initialMessages=...)` 重建；`ChatViewModel` 已按此实现 |
+| 多模态模型在 GPU 上初始化失败 | 部分 Mali/Adreno 缺 OpenCL，或视觉 encoder 初始化失败 | 加载顺序：目标后端+视觉 → CPU+视觉 → CPU 纯文本；`ModelCapabilities.vision` 反映真正成功的能力，UI 据此禁用图片，不要写死支持 |
+| 聊天上下文超出 4096 报错/回答截断 | 聊天把整段历史都塞回原生上下文 | `ChatContextPlanner` 预留 1024 输出 + 图片 token，只保留最近完整轮次；更早消息留本地 DB，UI 显示“上下文已裁剪”；不要把 `maxNumTokens` 随手调大，4096 是当前真机验证值 |
+| 进 Gmail/探针后聊天页模型卡死/一直被占 | 聊天的 Conversation 长期占着，其他 LLM 任务被忙拒 | 离开聊天页先 cancelChat 等生成协程结束再 close；其它功能加载/生成/工具会话会抢占空闲聊天会话；`ChatViewModel` 对 `ChatSessionNotActiveException` 重试重建一次 |
+| 转屏把正在生成的聊天打断 | ChatScreen 的 DisposableEffect 在配置变更时也会触发 | onDispose 里检查 `activity.isChangingConfigurations`，为 true 时只保留会话和生成；普通返回才 onScreenLeft |
+| 聊天入口被短信权限向导挡住 | 入口只放在 InboxContent，首次启动短信权限未给时看不到 | 入口放在 Inbox 顶部栏（与短信权限无关）；聊天不要依赖 READ_SMS/联系人权限 |
+| 聊天图片/历史被误认为可上传 | 项目隐私红线是短信/邮件/图片都只留本机 | 聊天不新增网络权限和第三方 SDK；图片只存 `filesDir/chat_images`，`allowBackup=false` 已覆盖；日志不打印消息正文 |
+| 图片方向不对/内存爆 | 直接 `BitmapFactory.decodeFile` 原图，不处理 EXIF | 压缩前按边界算 inSampleSize、用 `android.media.ExifInterface` 处理旋转、最长边 ≤1024、JPEG 85；不要给聊天加图片加载库 |
 
 ---
 
@@ -138,10 +151,12 @@
 ./gradlew :app:assembleDebug
 ```
 
-当前沙箱下 `~/.gradle` 与 `~/.android` 只读，直接跑会报锁文件 / debug keystore 错误，两个路径都换到仓库内：
+当前沙箱下 `~/.gradle`、`~/.android` 与 `~/.local/share/kotlin` 可能只读，直接跑会报锁文件 / debug keystore / Kotlin daemon 临时文件错误，三个路径都换到仓库内：
 
 ```bash
-GRADLE_USER_HOME="$PWD/.gradle-home" ANDROID_USER_HOME="$PWD/.android-home" ./gradlew :app:assembleDebug
+XDG_DATA_HOME="$PWD/build/xdg-data" \
+GRADLE_USER_HOME="$PWD/.gradle-home" ANDROID_USER_HOME="$PWD/.android-home" \
+  ./gradlew :app:assembleDebug
 ```
 
 （`.gradle-home/` 已在 `.gitignore` 里；首次会重新下载依赖，之后可复用。）
@@ -230,16 +245,17 @@ git push origin main --tags
 | 项 | 值 |
 |---|---|
 | 包名 / 应用 ID | `com.yty.localagent` |
+| 聊天上下文 | 4096 tokens（输出上限 1024）；每条/每上下文最多 2 张图片；`LlmLimits` / `ChatLimits` |
 | minSdk / compileSdk / targetSdk | 24 / 37 / 37 |
 | AGP / Gradle | 9.5.3 / 9.6.0 |
 | Kotlin | 2.4.21（M0 已升级） |
 | Compose BOM | 2026.02.01 |
 | 推理库 | `com.google.ai.edge.litertlm:litertlm-android:0.20.1` |
-| Room / KSP | 2.8.5 / 2.3.15（KSP 2.3 起与 Kotlin 版本解耦） |
+| Room / KSP | 2.8.5 / 2.3.15（KSP 2.3 起与 Kotlin 版本解耦）；当前 DB v8（M6 聊天） |
 | 打包 ABI | `arm64-v8a` / `x86_64`（AAR 只有这两个） |
 | Gmail scope | `gmail.readonly` + `gmail.compose` |
 | Gmail OAuth client | `local.properties` 的 `gmail.clientId`；redirect `com.googleusercontent.apps.<id>:/oauth2redirect` |
-| Gmail 库 | AppAuth 0.11.1；token Keystore AES-GCM；DB v6 |
+| Gmail 库 | AppAuth 0.11.1；token Keystore AES-GCM；当前 DB v8 |
 
 **模型清单**
 
@@ -250,7 +266,7 @@ git push origin main --tags
 | 高质量（当前真机） | `gemma-4-E4B-it.litertlm` | ~3.5 GB | litert-community/gemma-4-E4B-it-litert-lm（需接受 license） |
 | 备选 | `gemma-4-E2B-it.litertlm` | ~2583 MB | litert-community/gemma-4-E2B-it-litert-lm（需接受 license） |
 
-M0 用 Qwen3-0.6B 只验证链路；当前真机已用 Gemma4-E4B-IT（约 3.5 GB，GPU 加载约 10 s、PSS 约 1.29 GB），E2B 是更轻备选。换模型不需要改推理代码，导入后在探针页切换即可。**M4 Gmail 不需要下载新模型**，现有模型只用于生成邮件正文/回复。摘要缓存在 `thread_summaries` 表（按会话），换模型后点「清除摘要」再重新生成。M2 按会话聚合、只摘要未闭环会话；M3 做回复草稿、编辑、模型改写和发送。分类用 prompt + `SummaryCategoryNormalizer` 校正生活类（包裹/保险/账单/医疗），验证码支持中英法。
+M0 用 Qwen3-0.6B 只验证链路；当前真机已用 Gemma4-E4B-IT（约 3.5 GB，GPU 加载约 10 s、PSS 约 1.29 GB），E2B 是更轻备选。换模型不需要改推理代码，导入后在探针页切换即可。**M4 Gmail / M6 聊天不需要下载新模型**，现有模型只用于生成邮件正文/回复/本地对话；M6 是否支持图片由探针页 `Vision` 探测结果决定。摘要缓存在 `thread_summaries` 表（按会话），换模型后点「清除摘要」再重新生成。M2 按会话聚合、只摘要未闭环会话；M3 做回复草稿、编辑、模型改写和发送。分类用 prompt + `SummaryCategoryNormalizer` 校正生活类（包裹/保险/账单/医疗），验证码支持中英法。
 
 **API 不确定时的自查**（比翻文档快，且是当前安装版本的事实）：
 
@@ -261,7 +277,7 @@ unzip -o -q aar/classes.jar -d cls
 javap -p -cp cls com.google.ai.edge.litertlm.Conversation | head -40
 ```
 
-已核实的关键形态：`Engine(EngineConfig(modelPath, backend, cacheDir, maxNumTokens))`、`engine.createConversation(ConversationConfig(systemInstruction, tools, automaticToolCalling, maxOutputToken, samplerConfig))`、`conversation.sendMessageAsync(text): Flow<Message>`、`cancelProcess()`、`getTokenCount()`；工具用 `class X : ToolSet` + `@Tool(description = "...")` + `tools = listOf(tool(X()))`。
+已核实的关键形态：`Engine(EngineConfig(modelPath, backend, cacheDir, maxNumTokens))`、`engine.createConversation(ConversationConfig(systemInstruction, tools, automaticToolCalling, maxOutputToken, samplerConfig))`、`conversation.sendMessageAsync(text): Flow<Message>`、`cancelProcess()`、`getTokenCount()`；工具用 `class X : ToolSet` + `@Tool(description = "...")` + `tools = listOf(tool(X()))`。M6 多模态：`EngineConfig(..., visionBackend = 同文本后端, maxNumImages = 2)`、`ModelInfo.inputModalities()`、`Content.ImageFile(path)`（放在文本前）、`conversation.sendMessageAsync(Message, MessageCallback)`；0.20.1 没有 `sendMessageStream` 和 `Message.finishReason`。
 
 **0.20.1 的签名细节**：`getBenchmarkInfo()` 带 `@ExperimentalApi`，调用处要 `@OptIn(ExperimentalApi::class)`；并且必须在 Engine 初始化前设置 `ExperimentalFlags.enableBenchmark = true`，否则只会拿到 `Benchmark is not enabled`；`getTokenCount()`、`ModelInfo.maxContextTokens()` 是函数不是属性；`ModelInfo.from(path)` 可以在不加载 Engine 的情况下读元数据，用来校验模型文件。
 

@@ -65,6 +65,7 @@ import java.util.Date
 fun InboxScreen(
     onOpenProbe: () -> Unit,
     onOpenGmail: () -> Unit,
+    onOpenChat: () -> Unit,
     onOpenReply: (String) -> Unit,
     viewModel: InboxViewModel = viewModel(),
 ) {
@@ -95,14 +96,17 @@ fun InboxScreen(
             TopAppBar(
                 title = { Text(stringResource(R.string.inbox_title)) },
                 actions = {
-                    TextButton(onClick = { showPermissionWizard = true }) {
-                        Text(stringResource(R.string.inbox_permissions))
+                    TextButton(onClick = onOpenChat) {
+                        Text(stringResource(R.string.inbox_open_chat))
                     }
                     TextButton(onClick = onOpenGmail) {
                         Text(stringResource(R.string.inbox_open_gmail))
                     }
                     TextButton(onClick = onOpenProbe) {
                         Text(stringResource(R.string.inbox_open_probe))
+                    }
+                    TextButton(onClick = { showPermissionWizard = true }) {
+                        Text(stringResource(R.string.inbox_permissions))
                     }
                 },
             )

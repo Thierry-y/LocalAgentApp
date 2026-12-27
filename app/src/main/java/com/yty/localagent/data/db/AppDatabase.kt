@@ -14,8 +14,10 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         SendLogEntity::class,
         GmailMessageEntity::class,
         RecipientEntity::class,
+        ChatConversationEntity::class,
+        ChatMessageEntity::class,
     ],
-    version = 7,
+    version = 8,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -29,6 +31,8 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun gmailMessageDao(): GmailMessageDao
 
     abstract fun recipientDao(): RecipientDao
+
+    abstract fun chatDao(): ChatDao
 
     companion object {
         private const val NAME = "localagent.db"
@@ -207,6 +211,52 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * M6 聊天：新表与 Gmail/短信表完全独立。聊天消息可能带图片路径，
+         * 但图片文件放在 filesDir/chat_images，不写进数据库 BLOB。
+         */
+        private val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `chat_conversations` (
+                      `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                      `title` TEXT NOT NULL,
+                      `created_at` INTEGER NOT NULL,
+                      `updated_at` INTEGER NOT NULL,
+                      `model` TEXT NOT NULL,
+                      `context_tokens` INTEGER,
+                      `context_trimmed` INTEGER NOT NULL
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_chat_conversations_updated_at` " +
+                        "ON `chat_conversations` (`updated_at`)",
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `chat_messages` (
+                      `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                      `conversation_id` INTEGER NOT NULL,
+                      `role` TEXT NOT NULL,
+                      `text` TEXT NOT NULL,
+                      `image_paths` TEXT NOT NULL,
+                      `created_at` INTEGER NOT NULL,
+                      `status` TEXT NOT NULL,
+                      `token_count` INTEGER,
+                      FOREIGN KEY(`conversation_id`) REFERENCES `chat_conversations`(`id`)
+                        ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_chat_messages_conversation_id` " +
+                        "ON `chat_messages` (`conversation_id`)",
+                )
+            }
+        }
+
         fun build(context: Context): AppDatabase =
             Room.databaseBuilder(
                 context.applicationContext,
@@ -220,6 +270,7 @@ abstract class AppDatabase : RoomDatabase() {
                     MIGRATION_4_5,
                     MIGRATION_5_6,
                     MIGRATION_6_7,
+                    MIGRATION_7_8,
                 )
                 .build()
     }
