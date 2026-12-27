@@ -15,7 +15,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         GmailMessageEntity::class,
         RecipientEntity::class,
     ],
-    version = 6,
+    version = 7,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -193,6 +193,20 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE `gmail_messages` ADD COLUMN `needs_reply` INTEGER NOT NULL DEFAULT 0",
+                )
+                // 升级前未读的收件箱邮件先当作待回复；已读邮件要等下一次收件箱同步补齐。
+                db.execSQL(
+                    "UPDATE `gmail_messages` SET `needs_reply` = 1 " +
+                        "WHERE `label_ids` LIKE '%INBOX%' AND `label_ids` NOT LIKE '%SENT%' " +
+                        "AND `unread` = 1",
+                )
+            }
+        }
+
         fun build(context: Context): AppDatabase =
             Room.databaseBuilder(
                 context.applicationContext,
@@ -205,6 +219,7 @@ abstract class AppDatabase : RoomDatabase() {
                     MIGRATION_3_4,
                     MIGRATION_4_5,
                     MIGRATION_5_6,
+                    MIGRATION_6_7,
                 )
                 .build()
     }

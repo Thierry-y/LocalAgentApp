@@ -200,7 +200,7 @@
 
     <!-- M4 Gmail -->
     <string name="gmail_title">Email</string>
-    <string name="gmail_tab_unread">Unread</string>
+    <string name="gmail_tab_unread">Needs reply</string>
     <string name="gmail_tab_compose">Compose</string>
     <string name="gmail_tab_account">Account</string>
     <string name="gmail_not_configured_title">Gmail OAuth is not configured in this build</string>
@@ -213,12 +213,12 @@
     <string name="gmail_connected">Connected as %1$s</string>
     <string name="gmail_disconnected">Not signed in</string>
     <string name="gmail_needs_reauth">Sign-in expired: %1$s</string>
-    <string name="gmail_sync">Sync unread</string>
+    <string name="gmail_sync">Sync inbox</string>
     <string name="gmail_syncing">Syncing…</string>
-    <string name="gmail_sync_result">Found %1$d unread, fetched %2$d, added %3$d.</string>
+    <string name="gmail_sync_result">Need reply: %1$d · fetched: %2$d · new: %3$d.</string>
     <string name="gmail_last_sync">Last sync: %1$s</string>
-    <string name="gmail_empty">No unread email cached yet. Tap Sync unread.</string>
-    <string name="gmail_count">%1$d unread · %2$d cached</string>
+    <string name="gmail_empty">No emails need a reply yet. Tap Sync inbox.</string>
+    <string name="gmail_count">Needs reply: %1$d · cached: %2$d</string>
     <string name="gmail_signature">Signature</string>
     <string name="gmail_signature_hint">Name shown after 此致敬礼</string>
     <string name="gmail_save_signature">Save signature</string>

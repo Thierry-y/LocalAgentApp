@@ -17,9 +17,22 @@ interface GmailMessageDao {
 
     @Query(
         "SELECT * FROM gmail_messages WHERE unread = 1 " +
-            "ORDER BY received_at DESC LIMIT :limit",
+            "AND label_ids NOT LIKE '%SENT%' ORDER BY received_at DESC LIMIT :limit",
     )
     fun observeUnread(limit: Int): Flow<List<GmailMessageEntity>>
+
+    /** 待回复列表：已读/未读都算，只要线程里还没有更晚的 SENT 邮件。 */
+    @Query(
+        "SELECT * FROM gmail_messages WHERE needs_reply = 1 " +
+            "ORDER BY received_at DESC LIMIT :limit",
+    )
+    fun observePending(limit: Int): Flow<List<GmailMessageEntity>>
+
+    @Query("SELECT COUNT(*) FROM gmail_messages WHERE needs_reply = 1")
+    fun observePendingCount(): Flow<Int>
+
+    @Query("SELECT COUNT(*) FROM gmail_messages WHERE needs_reply = 1")
+    suspend fun countPending(): Int
 
     @Query("SELECT * FROM gmail_messages WHERE id = :id LIMIT 1")
     suspend fun findById(id: String): GmailMessageEntity?
@@ -66,6 +79,20 @@ interface GmailMessageDao {
     @Query("UPDATE gmail_messages SET unread = 0 WHERE id = :id")
     suspend fun markRead(id: String)
 
+    @Query("UPDATE gmail_messages SET unread = :unread WHERE id = :id")
+    suspend fun setUnread(id: String, unread: Boolean)
+
+    @Query("UPDATE gmail_messages SET needs_reply = :needsReply WHERE id = :id")
+    suspend fun setNeedsReply(id: String, needsReply: Boolean)
+
+    /** 本 App 发出回复后，线程里此刻之前的来信都不再待回复。 */
+    @Query(
+        "UPDATE gmail_messages SET needs_reply = 0, unread = 0 " +
+            "WHERE thread_id = :threadId AND received_at <= :until " +
+            "AND label_ids NOT LIKE '%SENT%'",
+    )
+    suspend fun markThreadReplied(threadId: String, until: Long)
+
     /**
      * 同步未读列表后，把本地「未读」但这次没出现的消息标成已读。
      * 只处理 [since] 之后的消息：更早的未读可能只是掉出了 3 天查询窗口，不能误标。
@@ -82,8 +109,8 @@ interface GmailMessageDao {
     /** 收件人解析用：近期给我发过信的人。 */
     @Query(
         "SELECT from_address, from_name FROM gmail_messages " +
-            "WHERE received_at >= :since GROUP BY from_address " +
-            "ORDER BY MAX(received_at) DESC LIMIT :limit",
+            "WHERE received_at >= :since AND label_ids NOT LIKE '%SENT%' " +
+            "GROUP BY from_address ORDER BY MAX(received_at) DESC LIMIT :limit",
     )
     suspend fun recentSenders(since: Long, limit: Int): List<RecentSenderRow>
 

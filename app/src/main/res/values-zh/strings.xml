@@ -200,7 +200,7 @@
 
     <!-- M4 Gmail -->
     <string name="gmail_title">邮件</string>
-    <string name="gmail_tab_unread">未读</string>
+    <string name="gmail_tab_unread">待回复</string>
     <string name="gmail_tab_compose">写邮件</string>
     <string name="gmail_tab_account">账号</string>
     <string name="gmail_not_configured_title">这个构建还没有配置 Gmail OAuth</string>
@@ -213,12 +213,12 @@
     <string name="gmail_connected">已连接：%1$s</string>
     <string name="gmail_disconnected">未登录</string>
     <string name="gmail_needs_reauth">登录已失效：%1$s</string>
-    <string name="gmail_sync">同步未读</string>
+    <string name="gmail_sync">同步收件箱</string>
     <string name="gmail_syncing">正在同步…</string>
-    <string name="gmail_sync_result">未读 %1$d 封，拉取 %2$d 封，新增 %3$d 封。</string>
+    <string name="gmail_sync_result">待回复 %1$d 封 · 拉取 %2$d 封 · 新增 %3$d 封。</string>
     <string name="gmail_last_sync">上次同步：%1$s</string>
-    <string name="gmail_empty">还没有缓存的未读邮件，点「同步未读」。</string>
-    <string name="gmail_count">未读 %1$d 封 · 已缓存 %2$d 封</string>
+    <string name="gmail_empty">还没有待回复邮件，点「同步收件箱」。</string>
+    <string name="gmail_count">待回复 %1$d 封 · 已缓存 %2$d 封</string>
     <string name="gmail_signature">邮件署名</string>
     <string name="gmail_signature_hint">落款显示在「此致敬礼」之后</string>
     <string name="gmail_save_signature">保存署名</string>

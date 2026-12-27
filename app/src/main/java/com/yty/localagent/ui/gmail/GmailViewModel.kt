@@ -57,7 +57,7 @@ data class GmailUiState(
     val auth: GmailAuthState = GmailAuthState.Disconnected,
     val tab: GmailTab = GmailTab.UNREAD,
     val messages: List<GmailMessageEntity> = emptyList(),
-    val unreadCount: Int = 0,
+    val needsReplyCount: Int = 0,
     val totalCount: Int = 0,
     val lastSyncAt: Long? = null,
     val syncing: Boolean = false,
@@ -160,7 +160,9 @@ class GmailViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
         viewModelScope.launch {
-            repository.unreadCount.collect { count -> _ui.update { it.copy(unreadCount = count) } }
+            repository.needsReplyCount.collect { count ->
+                _ui.update { it.copy(needsReplyCount = count) }
+            }
         }
         viewModelScope.launch {
             repository.totalCount.collect { count -> _ui.update { it.copy(totalCount = count) } }
@@ -228,7 +230,7 @@ class GmailViewModel(application: Application) : AndroidViewModel(application) {
         _ui.update { it.copy(syncing = true, error = null) }
         viewModelScope.launch {
             try {
-                val result = repository.syncUnread()
+                val result = repository.syncInbox()
                 _ui.update {
                     it.copy(
                         syncing = false,
@@ -236,7 +238,7 @@ class GmailViewModel(application: Application) : AndroidViewModel(application) {
                         info = GmailUiMessage(
                             getString(
                                 R.string.gmail_sync_result,
-                                result.unreadFound,
+                                result.needsReplyFound,
                                 result.fetched,
                                 result.inserted,
                             ),
@@ -914,7 +916,7 @@ class GmailViewModel(application: Application) : AndroidViewModel(application) {
             _ui.update {
                 it.copy(
                     messages = emptyList(),
-                    unreadCount = 0,
+                    needsReplyCount = 0,
                     totalCount = 0,
                     lastSyncAt = null,
                     opened = null,

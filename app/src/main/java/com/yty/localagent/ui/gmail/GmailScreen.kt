@@ -417,7 +417,7 @@ private fun AccountStatusCard(
 
             if (state.signedIn) {
                 Text(
-                    text = stringResource(R.string.gmail_count, state.unreadCount, state.totalCount),
+                    text = stringResource(R.string.gmail_count, state.needsReplyCount, state.totalCount),
                     style = MaterialTheme.typography.bodySmall,
                 )
                 state.lastSyncAt?.let { at ->
@@ -1067,7 +1067,7 @@ private fun AccountTab(
                 Text(stringResource(R.string.gmail_sync))
             }
             Text(
-                text = stringResource(R.string.gmail_count, state.unreadCount, state.totalCount),
+                text = stringResource(R.string.gmail_count, state.needsReplyCount, state.totalCount),
                 style = MaterialTheme.typography.bodySmall,
             )
             state.lastSyncAt?.let { at ->

@@ -37,6 +37,8 @@ data class GmailMessageEntity(
     /** 逗号分隔的 Gmail labelId，保留原始信息供后续分类。 */
     @ColumnInfo(name = "label_ids") val labelIds: String,
     @ColumnInfo(name = "fetched_at") val fetchedAt: Long,
+    /** 是否仍待用户回复。由收件箱同步比对线程里的 SENT 邮件计算；历史缓存默认 false。 */
+    @ColumnInfo(name = "needs_reply", defaultValue = "0") val needsReply: Boolean = false,
 )
 
 /** 收件人候选：本地缓存 + 近期通信人。不读系统通讯录，所以第一次给陌生人发信只能手输。 */
