@@ -4,7 +4,7 @@ Android 端侧 AI 助理：本地 LiteRT-LM 模型读短信（后续 Gmail），
 
 ## 当前进度
 
-**M0–M3 已完成；M4 Gmail 真机主流程已跑通（登录/收件箱/回复生成），M5 邮件回复 Agent 代码完成、等待真机验证；M6 多模态对话页代码完成、构建/单测/lint 通过，等待真机验收。** 详细的验收记录、决策和坑都在 [docs/litert-agent-plan.md](docs/litert-agent-plan.md) §0 和 §5；M5 计划见 [docs/m5-email-agent-plan.md](docs/m5-email-agent-plan.md)，M6 计划/交接见 [docs/m6-chat-plan.md](docs/m6-chat-plan.md) / [docs/m6-chat-handoff.md](docs/m6-chat-handoff.md)。
+**M0–M3 已完成；M4 Gmail 真机主流程已跑通（登录/收件箱/回复生成），M5 邮件回复 Agent 代码完成并已做防提示注入加固、等待真机验证；M6 多模态对话页代码完成、构建/单测/lint 通过，等待真机验收。** 详细的验收记录、决策和坑都在 [docs/litert-agent-plan.md](docs/litert-agent-plan.md) §0 和 §5；M5 计划见 [docs/m5-email-agent-plan.md](docs/m5-email-agent-plan.md)，M6 计划/交接见 [docs/m6-chat-plan.md](docs/m6-chat-plan.md) / [docs/m6-chat-handoff.md](docs/m6-chat-handoff.md)。
 
 | 阶段 | 状态 | 内容 |
 |---|---|---|
@@ -12,10 +12,11 @@ Android 端侧 AI 助理：本地 LiteRT-LM 模型读短信（后续 Gmail），
 | M1 | ✅ | READ_SMS、Room、历史短信 + 已发送、按需同步、无后台监听 |
 | M2 | ✅ | 按会话摘要、只处理未回复会话、分类/紧急度、摘要缓存 |
 | M3 | ✅ 核心闭环 | 三语气回复、可编辑、按指令改写、确认发送、分段 + sent 回执 |
-| M4 | 🟡 真机主流程已通 | Gmail OAuth、未读同步、MIME、回复/新邮件起草 + 收件人解析 + 发送 |
+| M4 | 🟡 真机主流程已通 | Gmail OAuth、待回复同步、MIME、回复/新邮件起草 + 收件人解析 + 发送 |
+| M5 | 🟡 代码完成，待真机 | Gmail 回复 Agent：原生工具调用、5 次/60 秒、ask_user、证据来源；防提示注入（跨发件人搜索批准、读取 allowlist、敏感信息拦截） |
 | M6 | 🟡 代码完成，待真机 | 本地多模态聊天：持久会话多轮上下文、流式/停止/重生成、图片输入、会话列表、上下文裁剪、Markdown、Room DB v8 |
 
-M3 的回复 prompt 已重构为「场景 few-shot + 同 thread 历史参考」。M4 需要一个 Google Cloud Android OAuth client：在 `local.properties` 写 `gmail.clientId=…apps.googleusercontent.com` 后重新构建安装；具体步骤见交接文档。M5 先做 Gmail 回复 Agent（只读工具、5 次工具调用/60 秒、`ask_user`、证据来源），代码完成待真机。M6 的聊天入口在收件箱顶部「AI 对话 / AI chat」，真机验收步骤见交接文档。
+M3 的回复 prompt 已重构为「场景 few-shot + 同 thread 历史参考」。M4 需要一个 Google Cloud Android OAuth client：在 `local.properties` 写 `gmail.clientId=…apps.googleusercontent.com` 后重新构建安装；具体步骤见交接文档。M5 先做 Gmail 回复 Agent（只读工具、5 次工具调用/60 秒、`ask_user`、证据来源），代码完成待真机；已加防提示注入加固。M6 的聊天入口在收件箱顶部「AI 对话 / AI chat」，真机验收步骤见交接文档。
 
 ## 快速开始
 
@@ -71,6 +72,7 @@ app/src/main/java/com/yty/localagent/
 - 双卡默认用系统默认订阅，暂未做 SIM 选择。
 - 模型下载/切换管理在 M7；当前需手动导入。M4/M6 不需要新模型。
 - Gmail 列表现在是「待回复」：同步最近 7 天、最多 20 个收件箱线程，比对线程 SENT 邮件；已读未回也在列表里，本 App 发送回复后才移出。更早邮件依赖已有缓存或 Agent 搜索。
+- 邮件 Agent 的防注入是分层防御：跨发件人搜索每次要批准、自动放行结果按发件人地址过滤、读取只允许当前线程/已批准搜索结果、草稿含密码/验证码/银行卡/密钥会被拦截、`ask_user` 不索要凭据；但本地小模型仍可能被新话术诱导，发送前请核对收件人和正文。
 - Gmail 不做 history 增量、附件、HTML 发信和多人收件。
 - Gmail 收件人只来自本地缓存 + 近期往来，不读通讯录；第一次给陌生人发信需手输完整邮箱。
 - 邮件称呼/落款由 App 统一生成（`你好<收件人>，` + 正文 + `此致敬礼，` + 署名）；署名默认邮箱前缀，可在 Email → Account 修改。

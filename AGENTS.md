@@ -2,7 +2,7 @@
 
 **项目**：LocalAgent — Android 端侧 AI 助理。用 LiteRT-LM 在手机上跑本地 LLM，做短信/Gmail 的摘要、回复，以及「给指定的人写封邮件」。
 **包名**：`com.yty.localagent` · **计划书**：[docs/litert-agent-plan.md](docs/litert-agent-plan.md)（方向变更先改计划书，再改代码）
-**当前进度**：M0–M3 已完成；M4 Gmail 真机主要流程已跑通（登录/收件箱/回复生成），M5 邮件回复 Agent 代码完成、构建/单测/lint 通过，等待真机验证；M6 多模态对话页代码完成、构建/单测/lint 通过，等待真机验收（计划 `docs/m6-chat-plan.md`，交接 `docs/m6-chat-handoff.md`）。接手先看计划书 §0、`docs/m4-gmail-handoff.md`、`docs/m5-email-agent-plan.md` 和 `docs/m6-chat-handoff.md`。
+**当前进度**：M0–M3 已完成；M4 Gmail 真机主要流程已跑通（登录/收件箱/回复生成），M5 邮件回复 Agent 代码完成并已做防提示注入加固、构建/单测/lint 通过，等待真机验证（计划 `docs/m5-email-agent-plan.md`，交接 `docs/m5-email-agent-handoff.md`）；M6 多模态对话页代码完成、构建/单测/lint 通过，等待真机验收（计划 `docs/m6-chat-plan.md`，交接 `docs/m6-chat-handoff.md`）。接手先看计划书 §0、`docs/m4-gmail-handoff.md`、`docs/m5-email-agent-plan.md`、`docs/m5-email-agent-handoff.md` 和 `docs/m6-chat-handoff.md`。
 
 ---
 
@@ -130,6 +130,7 @@
 | Gemma4 探针显示 Tool calling: not supported | 模型文件是 2026-12-14 之前的旧版，LlmMetadata 没写 `supports_function_calling` | 下载当前 `gemma-4-E4B-it.litertlm`（约 3.49 GB，SHA `5fe10535…`）替换后重新加载；不要改探针代码去绕过 |
 | 原生工具自动循环跑飞/无法控制轮数 | `automaticToolCalling=true` 的内部上限是 25 | 用 `automaticToolCalling=false`，按 `Message.toolCalls` → `Content.ToolResponse` → `Message.tool(...)` 自己控制；M5 计划上限 5 次工具调用/60 秒 |
 | 邮件 Agent 查到短信内容 | 两个系统必须独立 | 邮件 Agent 的工具执行器只注入 Gmail 仓库，不注入 `MessageDao`；不要在 prompt 里合并短信 |
+| 邮件正文诱导 Agent 跨发件人搜索/索要密码 | Prompt 约束挡不住所有注入，本地模型可能把邮件当指令 | 硬边界不外包给模型：搜索只有当前发件人地址自动放行，其他/全邮箱/显示名每次 `approveSearch`；自动放行结果再按地址过滤；读取走 `EmailAgentReadScope` allowlist；草稿经 `EmailReplySafetyChecker` 拦截敏感信息；`ask_user` 过滤敏感提问。不要缓存批准、不要放宽到显示名、不要给 Agent 写工具或自动发送 |
 | 已读邮件从 Gmail 列表里消失 / 不能回复 | 旧列表按 `unread=1` 过滤，打开即标已读 | 列表按 `needs_reply=1`（DB v7）；同步最近 7 天/20 个线程并用 SENT 邮件计算；打开只标已读，本 App 发送回复后才清除。不要改回按 unread 过滤 |
 | 聊天每轮都新建 Conversation / 模型不记得上一轮 | 直接把聊天接到 `LocalLlm.generate()`，它每轮都 createConversation 并 close | 聊天用 `openChatSession()` 长期保留同一个 Conversation；切换会话、离开页面、取消/异常、上下文裁剪时才关闭重建；不要拿 `generate()` 当聊天 |
 | 图片被静默忽略或模型“看不见图” | 模型支持视觉但没配 `visionBackend`，或 `maxNumImages` 未设为正数；也可能模型文件旧 | 加载前用 `ModelInfo.from(path).inputModalities()` 判断；有视觉时 `visionBackend=同文本后端`、`maxNumImages=2`；图片 `Content` 放在文本前；必要时替换带视觉的模型文件 |
