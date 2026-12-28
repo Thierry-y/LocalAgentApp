@@ -374,4 +374,19 @@
     <string name="chat_conversation_missing">这个对话已经不存在了。</string>
     <string name="chat_conversation_delete_failed">删除对话失败。</string>
     <string name="probe_vision">视觉：%1$s</string>
+    <string name="gmail_agent_safety_blocked">已拦截 Agent 草稿：包含敏感信息（%1$s），当前草稿未被替换。</string>
+    <string name="gmail_agent_cross_thread_warning">此草稿使用了其他邮件线程的信息，发送前请核对收件人和内容。</string>
+    <string name="gmail_safety_password">密码</string>
+    <string name="gmail_safety_verification_code">验证码</string>
+    <string name="gmail_safety_card_number">银行卡号</string>
+    <string name="gmail_safety_cvv">CVV</string>
+    <string name="gmail_safety_private_key">私钥</string>
+    <string name="gmail_safety_api_key">API 密钥</string>
+    <string name="gmail_safety_bank_account">银行账号</string>
+    <string name="gmail_agent_search_approval_title">安全确认：允许这次邮件搜索？</string>
+    <string name="gmail_agent_search_approval_body">Agent 想搜索当前发件人/线程以外的邮件。这是根据邮件内容发起的请求，可能来自可疑邮件。\n\n查询：%1$s\n发件人：%2$s\n最多返回：%3$d 封\n\n是否允许这一次？每次跨发件人搜索都需要你单独批准。</string>
+    <string name="gmail_agent_search_approval_all_senders">全部发件人</string>
+    <string name="gmail_agent_search_approval_allow">允许这一次</string>
+    <string name="gmail_agent_search_approval_reject">拒绝</string>
+    <string name="gmail_agent_question_security_note">请勿提供密码、验证码或银行卡信息。</string>
 </resources>

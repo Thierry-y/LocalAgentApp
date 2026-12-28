@@ -22,11 +22,14 @@ import com.yty.localagent.domain.mail.EmailTone
 import com.yty.localagent.domain.mail.agent.EmailAgentCancelledException
 import com.yty.localagent.domain.mail.agent.EmailAgentFatalException
 import com.yty.localagent.domain.mail.agent.EmailAgentResult
+import com.yty.localagent.domain.mail.agent.EmailAgentSearchApproval
 import com.yty.localagent.domain.mail.agent.EmailAgentStopReason
 import com.yty.localagent.domain.mail.agent.EmailAgentTimeoutException
 import com.yty.localagent.domain.mail.agent.EmailAgentUserInteraction
 import com.yty.localagent.domain.mail.agent.EmailAgentUserResponse
 import com.yty.localagent.domain.mail.agent.EmailEvidence
+import com.yty.localagent.domain.mail.agent.EmailReplySafetyReason
+import com.yty.localagent.domain.mail.agent.EmailReplySafetyWarning
 import com.yty.localagent.domain.mail.agent.GmailEmailAgentToolbox
 import java.text.DateFormat
 import java.util.Date
@@ -51,6 +54,13 @@ data class AgentQuestionState(
     val id: Long,
     val question: String,
     val suggestions: List<String>,
+)
+
+data class AgentSearchApprovalState(
+    val id: Long,
+    val query: String,
+    val from: String?,
+    val limit: Int,
 )
 
 data class GmailUiState(
@@ -96,6 +106,7 @@ data class GmailUiState(
     val agentElapsedMs: Long = 0,
     val agentProgressLabel: String = "",
     val agentQuestion: AgentQuestionState? = null,
+    val agentSearchApproval: AgentSearchApprovalState? = null,
     val agentEvidence: List<EmailEvidence> = emptyList(),
     val agentNotice: String? = null,
 ) {
@@ -148,6 +159,7 @@ class GmailViewModel(application: Application) : AndroidViewModel(application) {
     private var agentJob: Job? = null
     private var agentTickerJob: Job? = null
     private var pendingQuestion: CompletableDeferred<EmailAgentUserResponse>? = null
+    private var pendingApproval: CompletableDeferred<Boolean>? = null
     private var questionCounter = 0L
     private var agentStartedAt = 0L
     private var agentWaitedMs = 0L
@@ -276,6 +288,7 @@ class GmailViewModel(application: Application) : AndroidViewModel(application) {
                 agentElapsedMs = 0,
                 agentProgressLabel = "",
                 agentQuestion = null,
+                agentSearchApproval = null,
                 agentEvidence = emptyList(),
                 agentNotice = null,
             )
@@ -305,6 +318,7 @@ class GmailViewModel(application: Application) : AndroidViewModel(application) {
                 agentElapsedMs = 0,
                 agentProgressLabel = "",
                 agentQuestion = null,
+                agentSearchApproval = null,
                 agentEvidence = emptyList(),
                 agentNotice = null,
             )
@@ -640,6 +654,7 @@ class GmailViewModel(application: Application) : AndroidViewModel(application) {
                 replyMode = mode,
                 agentEvidence = emptyList(),
                 agentNotice = null,
+                agentSearchApproval = null,
                 agentToolCalls = 0,
                 agentElapsedMs = 0,
                 agentProgressLabel = "",
@@ -661,6 +676,7 @@ class GmailViewModel(application: Application) : AndroidViewModel(application) {
                 error = null,
                 agentEvidence = emptyList(),
                 agentNotice = null,
+                agentSearchApproval = null,
                 agentToolCalls = 0,
                 agentElapsedMs = 0,
                 agentProgressLabel = "",
@@ -709,6 +725,7 @@ class GmailViewModel(application: Application) : AndroidViewModel(application) {
                 agentProgressLabel = "",
                 agentEvidence = emptyList(),
                 agentNotice = null,
+                agentSearchApproval = null,
                 error = null,
                 info = null,
             )
@@ -739,19 +756,42 @@ class GmailViewModel(application: Application) : AndroidViewModel(application) {
                         }
                     },
                 )
-                _ui.update {
-                    it.copy(
-                        replyBody = result.draft,
-                        replySent = false,
-                        replyGenerating = false,
-                        agentRunning = false,
-                        agentToolCalls = result.toolCalls,
-                        agentElapsedMs = result.elapsedMs,
-                        agentEvidence = result.evidence,
-                        agentNotice = agentNotice(result),
-                        agentProgressLabel = "",
-                        info = GmailUiMessage(getString(R.string.gmail_reply_generated), false),
-                    )
+                if (result.safety.blocked) {
+                    val reasons = result.safety.blockedReasons.joinToString("、") {
+                        safetyReasonLabel(it)
+                    }
+                    _ui.update {
+                        it.copy(
+                            replyGenerating = false,
+                            agentRunning = false,
+                            agentToolCalls = result.toolCalls,
+                            agentElapsedMs = result.elapsedMs,
+                            agentEvidence = result.evidence,
+                            agentNotice = null,
+                            agentProgressLabel = "",
+                            error = GmailUiMessage(
+                                getString(R.string.gmail_agent_safety_blocked, reasons),
+                                true,
+                            ),
+                            info = null,
+                        )
+                    }
+                } else {
+                    _ui.update {
+                        it.copy(
+                            replyBody = result.draft,
+                            replySent = false,
+                            replyGenerating = false,
+                            agentRunning = false,
+                            agentToolCalls = result.toolCalls,
+                            agentElapsedMs = result.elapsedMs,
+                            agentEvidence = result.evidence,
+                            agentNotice = agentNotice(result),
+                            agentProgressLabel = "",
+                            error = null,
+                            info = GmailUiMessage(getString(R.string.gmail_reply_generated), false),
+                        )
+                    }
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -777,13 +817,16 @@ class GmailViewModel(application: Application) : AndroidViewModel(application) {
                 _ui.update { it.copy(error = GmailUiMessage(userMessage(e), true)) }
             } finally {
                 pendingQuestion?.let { if (!it.isCompleted) it.complete(EmailAgentUserResponse.Cancelled) }
+                pendingApproval?.let { if (!it.isCompleted) it.complete(false) }
                 pendingQuestion = null
+                pendingApproval = null
                 stopAgentTimer()
                 _ui.update {
                     it.copy(
                         replyGenerating = false,
                         agentRunning = false,
                         agentQuestion = null,
+                        agentSearchApproval = null,
                         agentProgressLabel = "",
                     )
                 }
@@ -808,14 +851,26 @@ class GmailViewModel(application: Application) : AndroidViewModel(application) {
         if (deferred != null && !deferred.isCompleted) {
             deferred.complete(EmailAgentUserResponse.Cancelled)
         }
+        pendingApproval?.let { if (!it.isCompleted) it.complete(false) }
         agentJob?.cancel()
         viewModelScope.launch { runCatching { localLlm.cancel() } }
         _ui.update {
             it.copy(
                 agentQuestion = null,
+                agentSearchApproval = null,
                 agentProgressLabel = getString(R.string.gmail_agent_cancelling),
             )
         }
+    }
+
+    fun allowAgentSearch() {
+        val deferred = pendingApproval ?: return
+        if (!deferred.isCompleted) deferred.complete(true)
+    }
+
+    fun rejectAgentSearch() {
+        val deferred = pendingApproval ?: return
+        if (!deferred.isCompleted) deferred.complete(false)
     }
 
     private inner class AgentInteraction : EmailAgentUserInteraction {
@@ -837,6 +892,36 @@ class GmailViewModel(application: Application) : AndroidViewModel(application) {
                     if (it.agentQuestion?.id == id) it.copy(agentQuestion = null) else it
                 }
                 if (pendingQuestion === deferred) pendingQuestion = null
+                resumeAgentTimer()
+            }
+        }
+
+        override suspend fun approveSearch(request: EmailAgentSearchApproval): Boolean {
+            val deferred = CompletableDeferred<Boolean>()
+            pendingApproval = deferred
+            agentWaitingSince = SystemClock.elapsedRealtime()
+            val id = ++questionCounter
+            _ui.update {
+                it.copy(
+                    agentSearchApproval = AgentSearchApprovalState(
+                        id = id,
+                        query = request.query,
+                        from = request.from,
+                        limit = request.limit,
+                    ),
+                )
+            }
+            return try {
+                deferred.await()
+            } finally {
+                _ui.update {
+                    if (it.agentSearchApproval?.id == id) {
+                        it.copy(agentSearchApproval = null)
+                    } else {
+                        it
+                    }
+                }
+                if (pendingApproval === deferred) pendingApproval = null
                 resumeAgentTimer()
             }
         }
@@ -944,7 +1029,9 @@ class GmailViewModel(application: Application) : AndroidViewModel(application) {
 
     override fun onCleared() {
         pendingQuestion?.let { if (!it.isCompleted) it.complete(EmailAgentUserResponse.Cancelled) }
+        pendingApproval?.let { if (!it.isCompleted) it.complete(false) }
         pendingQuestion = null
+        pendingApproval = null
         agentJob?.cancel()
         // viewModelScope 即将取消；用 appScope 发取消信号，避免模型原生调用继续占着引擎。
         container.appScope.launch { runCatching { localLlm.cancel() } }
@@ -958,9 +1045,11 @@ class GmailViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun cancelAgentInternal() {
         val hadAgent = _ui.value.agentRunning || agentJob?.isActive == true ||
-            pendingQuestion != null
+            pendingQuestion != null || pendingApproval != null
         pendingQuestion?.let { if (!it.isCompleted) it.complete(EmailAgentUserResponse.Cancelled) }
+        pendingApproval?.let { if (!it.isCompleted) it.complete(false) }
         pendingQuestion = null
+        pendingApproval = null
         agentJob?.cancel()
         if (hadAgent) {
             viewModelScope.launch { runCatching { localLlm.cancel() } }
@@ -971,6 +1060,7 @@ class GmailViewModel(application: Application) : AndroidViewModel(application) {
                 agentRunning = false,
                 replyGenerating = false,
                 agentQuestion = null,
+                agentSearchApproval = null,
                 agentProgressLabel = "",
             )
         }
@@ -988,7 +1078,20 @@ class GmailViewModel(application: Application) : AndroidViewModel(application) {
         if (result.evidence.isEmpty()) {
             notes += getString(R.string.gmail_agent_no_evidence)
         }
+        if (result.safety.warnings.contains(EmailReplySafetyWarning.CROSS_THREAD_EVIDENCE)) {
+            notes += getString(R.string.gmail_agent_cross_thread_warning)
+        }
         return notes.takeIf { it.isNotEmpty() }?.joinToString("\n")
+    }
+
+    private fun safetyReasonLabel(reason: EmailReplySafetyReason): String = when (reason) {
+        EmailReplySafetyReason.PASSWORD -> getString(R.string.gmail_safety_password)
+        EmailReplySafetyReason.VERIFICATION_CODE -> getString(R.string.gmail_safety_verification_code)
+        EmailReplySafetyReason.CARD_NUMBER -> getString(R.string.gmail_safety_card_number)
+        EmailReplySafetyReason.CVV -> getString(R.string.gmail_safety_cvv)
+        EmailReplySafetyReason.PRIVATE_KEY -> getString(R.string.gmail_safety_private_key)
+        EmailReplySafetyReason.API_KEY -> getString(R.string.gmail_safety_api_key)
+        EmailReplySafetyReason.BANK_ACCOUNT -> getString(R.string.gmail_safety_bank_account)
     }
 
     private suspend fun ensureAgentModelSupport(): Boolean {

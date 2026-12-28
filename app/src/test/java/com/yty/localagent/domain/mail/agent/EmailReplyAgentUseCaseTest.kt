@@ -61,6 +61,39 @@ class EmailReplyAgentUseCaseTest {
         assertTrue(session.sentTexts.single().contains("说收到"))
         assertTrue(draft.requests.single().evidence.single().contains("当前线程正文"))
         assertEquals("李明", draft.requests.single().signatureName)
+        assertFalse(result.safety.blocked)
+        assertTrue(result.safety.warnings.isEmpty())
+    }
+
+    @Test
+    fun safetyReportBlocksSensitiveDraftAndWarnsAboutCrossThreadEvidence() = runBlocking {
+        val clock = FakeClock()
+        val session = FakeSession(listOf(LlmToolMessage("DONE", emptyList())))
+        val factory = FakeSessionFactory(session)
+        val toolbox = FakeToolbox(
+            prefetch = EmailAgentPrefetch(
+                context = "",
+                evidence = listOf(
+                    evidence("e0", "当前线程正文"),
+                    evidence("e1", "其他线程正文", threadId = "t-other"),
+                ),
+            ),
+            clock = clock,
+        ) { _, _ -> error("should not execute tools") }
+        val draft = FakeDraftGenerator(draft = "你的密码是 abc123")
+        val result = useCase(factory, draft, clock).run(
+            message = message(),
+            tone = EmailTone.FORMAL,
+            instruction = "",
+            signatureName = null,
+            toolbox = toolbox,
+        )
+
+        assertTrue(result.safety.blocked)
+        assertTrue(EmailReplySafetyReason.PASSWORD in result.safety.blockedReasons)
+        assertTrue(
+            EmailReplySafetyWarning.CROSS_THREAD_EVIDENCE in result.safety.warnings,
+        )
     }
 
     @Test
@@ -336,9 +369,13 @@ class EmailReplyAgentUseCaseTest {
         fetchedAt = 1_765_000_000_000L,
     )
 
-    private fun evidence(id: String, body: String) = EmailEvidence(
+    private fun evidence(
+        id: String,
+        body: String,
+        threadId: String = "t0",
+    ) = EmailEvidence(
         messageId = id,
-        threadId = "t0",
+        threadId = threadId,
         from = "发件人 <sender@example.com>",
         subject = "报价邮件",
         receivedAt = 1_765_000_000_000L,

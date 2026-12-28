@@ -374,4 +374,19 @@
     <string name="chat_conversation_missing">This conversation no longer exists.</string>
     <string name="chat_conversation_delete_failed">Could not delete this conversation.</string>
     <string name="probe_vision">Vision: %1$s</string>
+    <string name="gmail_agent_safety_blocked">Agent draft blocked: it contains sensitive information (%1$s). The current draft was not replaced.</string>
+    <string name="gmail_agent_cross_thread_warning">This draft used information from other email threads. Check the recipient and content before sending.</string>
+    <string name="gmail_safety_password">password</string>
+    <string name="gmail_safety_verification_code">verification code</string>
+    <string name="gmail_safety_card_number">card number</string>
+    <string name="gmail_safety_cvv">CVV</string>
+    <string name="gmail_safety_private_key">private key</string>
+    <string name="gmail_safety_api_key">API key</string>
+    <string name="gmail_safety_bank_account">bank account</string>
+    <string name="gmail_agent_search_approval_title">Security check: allow this mail search?</string>
+    <string name="gmail_agent_search_approval_body">The Agent wants to search outside the current sender/thread. This request comes from email content and may be malicious.\n\nQuery: %1$s\nSender: %2$s\nMax results: %3$d\n\nAllow it once? Every cross-sender search needs your approval.</string>
+    <string name="gmail_agent_search_approval_all_senders">all senders</string>
+    <string name="gmail_agent_search_approval_allow">Allow once</string>
+    <string name="gmail_agent_search_approval_reject">Reject</string>
+    <string name="gmail_agent_question_security_note">Do not provide passwords, verification codes, or bank card numbers.</string>
 </resources>

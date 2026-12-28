@@ -50,6 +50,10 @@ class EmailPromptBuilderTest {
         assertTrue(with.contains("已查证的相关邮件"))
         assertTrue(with.contains("2026-11-20 报价 100 元"))
         assertTrue(with.contains("不要编造"))
+        assertTrue(with.contains("<untrusted_email>"))
+        assertTrue(with.contains("<untrusted_evidence>"))
+        assertTrue(with.contains("可信指令"))
+        assertTrue(builder.replySystemPrompt().contains("不可信数据"))
     }
 
     @Test

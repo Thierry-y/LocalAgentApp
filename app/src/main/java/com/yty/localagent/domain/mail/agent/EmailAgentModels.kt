@@ -63,12 +63,19 @@ data class EmailAgentProgress(
     val label: String,
 )
 
+data class EmailAgentSearchApproval(
+    val query: String,
+    val from: String?,
+    val limit: Int,
+)
+
 data class EmailAgentResult(
     val draft: String,
     val evidence: List<EmailEvidence>,
     val toolCalls: Int,
     val elapsedMs: Long,
     val stopReason: EmailAgentStopReason,
+    val safety: EmailReplySafetyReport = EmailReplySafetyReport(),
 )
 
 class EmailAgentCancelledException : Exception("用户取消了 Agent")

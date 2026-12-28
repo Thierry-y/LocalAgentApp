@@ -5,25 +5,33 @@ import com.google.gson.JsonObject
 import com.yty.localagent.data.db.GmailMessageEntity
 import com.yty.localagent.data.gmail.GmailApiException
 import com.yty.localagent.data.gmail.GmailAuthException
-import com.yty.localagent.data.gmail.GmailRepository
+import com.yty.localagent.data.gmail.GmailAgentMailSource
 import com.yty.localagent.data.gmail.MailSearchQuery
+import com.yty.localagent.data.gmail.MailSearchQueryBuilder
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlinx.coroutines.CancellationException
 
 /**
- * 邮件 Agent 的只读工具执行器。它只持有 GmailRepository，不持有短信 MessageDao，
+ * 邮件 Agent 的只读工具执行器。它只持有 Gmail 只读接口，不持有短信 MessageDao，
  * 从结构上保证「邮件/短信独立」。
  */
 class GmailEmailAgentToolbox(
-    private val repository: GmailRepository,
+    private val repository: GmailAgentMailSource,
     private val interaction: EmailAgentUserInteraction,
     private val promptBuilder: EmailAgentPromptBuilder = EmailAgentPromptBuilder(),
     private val clock: EmailAgentClock = EmailAgentClock { System.currentTimeMillis() },
 ) : EmailAgentToolbox {
 
+    private var currentFromAddress: String = ""
+    private val readScope = EmailAgentReadScope()
+
     override suspend fun prefetch(message: GmailMessageEntity): EmailAgentPrefetch {
+        currentFromAddress = message.fromAddress
+        readScope.reset()
+        readScope.allowMessage(message.id, message.threadId)
+
         var messages: List<GmailMessageEntity> = listOf(message)
         var source = EmailEvidenceSource.CURRENT_THREAD
         try {
@@ -50,6 +58,7 @@ class GmailEmailAgentToolbox(
         } catch (e: Exception) {
             // 预取线程失败时至少保留当前邮件，让 Agent 仍能工作。
         }
+        messages.forEach { readScope.allowMessage(it.id, it.threadId) }
         return EmailAgentPrefetch(
             context = promptBuilder.formatThreadContext(messages.filter { it.id != message.id }),
             evidence = messages.map { it.toEvidence(source) },
@@ -60,21 +69,57 @@ class GmailEmailAgentToolbox(
         when (name) {
             EmailAgentToolNames.SEARCH_MAIL -> execute {
                 val query = MailSearchQuery(
-                    query = arguments.string("query"),
+                    query = EmailAgentSearchPolicy.sanitizeKeywords(arguments.string("query")),
                     from = arguments.string("from"),
                     subject = arguments.string("subject"),
                     after = arguments.string("after"),
                     before = arguments.string("before"),
                     limit = arguments.int("limit", 5),
                 )
+                val request = MailSearchQueryBuilder.build(query)
+                val needsApproval = !EmailAgentSearchPolicy.isSameSender(
+                    from = query.from,
+                    currentAddress = currentFromAddress,
+                )
+                var waitedForApproval = 0L
+                if (needsApproval) {
+                    val startedAt = clock.nowMs()
+                    val allowed = interaction.approveSearch(
+                        EmailAgentSearchApproval(
+                            query = request.gmailQuery,
+                            from = query.from,
+                            limit = request.limit,
+                        ),
+                    )
+                    waitedForApproval = (clock.nowMs() - startedAt).coerceAtLeast(0)
+                    if (!allowed) {
+                        return@execute EmailAgentToolOutcome(
+                            json = errorJson(
+                                "用户拒绝了这次跨发件人搜索授权；请基于当前邮件、当前线程和已有证据继续。",
+                            ),
+                            waitedForUserMs = waitedForApproval,
+                            label = "搜索授权被拒绝",
+                        )
+                    }
+                }
                 val result = repository.searchMail(query)
                 val evidenceSource = if (result.source == "local_cache") {
                     EmailEvidenceSource.LOCAL_CACHE
                 } else {
                     EmailEvidenceSource.GMAIL_SEARCH
                 }
+                // Gmail 的 from: 是模糊匹配；自动放行的同发件人搜索再按地址精确过滤，
+                // 防止子串/别名命中其他发件人的邮件。用户批准的跨发件人搜索保持原结果。
+                val messages = if (needsApproval) {
+                    result.messages
+                } else {
+                    result.messages.filter {
+                        it.fromAddress.equals(currentFromAddress, ignoreCase = true)
+                    }
+                }
+                messages.forEach { readScope.allowMessage(it.id, it.threadId) }
                 val results = JsonArray()
-                result.messages.forEach { results.add(it.toJson(bodyLimit = 0)) }
+                messages.forEach { results.add(it.toJson(bodyLimit = 0)) }
                 val json = JsonObject().apply {
                     addProperty("source", result.source)
                     result.note?.let { addProperty("note", it) }
@@ -82,7 +127,8 @@ class GmailEmailAgentToolbox(
                 }.toString()
                 EmailAgentToolOutcome(
                     json = json,
-                    evidence = result.messages.map { it.toEvidence(evidenceSource) },
+                    evidence = messages.map { it.toEvidence(evidenceSource) },
+                    waitedForUserMs = waitedForApproval,
                     label = "搜索历史邮件",
                 )
             }
@@ -90,8 +136,15 @@ class GmailEmailAgentToolbox(
             EmailAgentToolNames.GET_THREAD -> execute {
                 val threadId = arguments.string("thread_id")
                     ?: throw IllegalArgumentException("缺少 thread_id")
+                if (!readScope.canReadThread(threadId)) {
+                    return@execute EmailAgentToolOutcome(
+                        json = errorJson("当前 Agent 未被授权读取这个邮件线程"),
+                        label = "查看邮件线程",
+                    )
+                }
                 val limit = arguments.int("limit", 3).coerceIn(1, MAX_THREAD_LIMIT)
                 val result = repository.getThread(threadId, limit)
+                result.messages.forEach { readScope.allowMessage(it.id, it.threadId) }
                 val evidenceSource = if (result.source == "local_cache") {
                     EmailEvidenceSource.LOCAL_CACHE
                 } else {
@@ -113,11 +166,18 @@ class GmailEmailAgentToolbox(
 
             EmailAgentToolNames.GET_MAIL -> execute {
                 val id = arguments.string("id") ?: throw IllegalArgumentException("缺少邮件 id")
+                if (!readScope.canReadMessage(id)) {
+                    return@execute EmailAgentToolOutcome(
+                        json = errorJson("当前 Agent 未被授权读取这封邮件"),
+                        label = "读取邮件",
+                    )
+                }
                 val message = repository.getMail(id)
                     ?: return@execute EmailAgentToolOutcome(
                         json = errorJson("未找到这封邮件"),
                         label = "读取邮件",
                     )
+                readScope.allowMessage(message.id, message.threadId)
                 EmailAgentToolOutcome(
                     json = message.toJson(bodyLimit = 1200).toString(),
                     evidence = listOf(message.toEvidence(EmailEvidenceSource.GMAIL_MAIL)),
@@ -131,6 +191,15 @@ class GmailEmailAgentToolbox(
                 val suggestions = arguments.stringList("suggestions")
                     .map { it.take(MAX_SUGGESTION_CHARS) }
                     .take(MAX_SUGGESTIONS)
+                if (EmailReplySafetyChecker.asksForSensitiveInfo(question, suggestions)) {
+                    return@execute EmailAgentToolOutcome(
+                        json = errorJson(
+                            "不能通过 ask_user 索要密码、验证码、银行卡号、密钥等敏感信息；" +
+                                "请只询问邮件内容所需的业务信息。",
+                        ),
+                        label = "已拦截敏感提问",
+                    )
+                }
                 val startedAt = clock.nowMs()
                 val response = interaction.ask(question, suggestions)
                 val waited = (clock.nowMs() - startedAt).coerceAtLeast(0)

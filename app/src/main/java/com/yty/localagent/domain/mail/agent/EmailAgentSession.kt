@@ -34,8 +34,13 @@ sealed interface EmailAgentUserResponse {
     data object Cancelled : EmailAgentUserResponse
 }
 
-fun interface EmailAgentUserInteraction {
+interface EmailAgentUserInteraction {
     suspend fun ask(question: String, suggestions: List<String>): EmailAgentUserResponse
+
+    /**
+     * 跨发件人/全邮箱搜索的授权。返回 true 只允许这一次；每次搜索都要单独问。
+     */
+    suspend fun approveSearch(request: EmailAgentSearchApproval): Boolean
 }
 
 fun interface EmailAgentClock {

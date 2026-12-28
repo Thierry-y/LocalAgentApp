@@ -189,6 +189,7 @@ fun GmailScreen(
                 to = opened.fromAddress,
                 subject = stringResource(R.string.gmail_reply_subject, opened.subject),
                 body = state.replyBody,
+                warning = state.agentNotice,
                 onDismiss = { showSendConfirm = false },
                 onConfirm = {
                     showSendConfirm = false
@@ -257,6 +258,15 @@ fun GmailScreen(
             question = question,
             onSubmit = viewModel::answerAgentQuestion,
             onDecline = viewModel::declineAgentQuestion,
+            onCancel = viewModel::cancelAgent,
+        )
+    }
+
+    state.agentSearchApproval?.let { approval ->
+        AgentSearchApprovalDialog(
+            approval = approval,
+            onAllow = viewModel::allowAgentSearch,
+            onReject = viewModel::rejectAgentSearch,
             onCancel = viewModel::cancelAgent,
         )
     }
@@ -777,6 +787,11 @@ private fun AgentQuestionDialog(
                     label = { Text(stringResource(R.string.gmail_agent_question_hint)) },
                     minLines = 2,
                 )
+                Text(
+                    text = stringResource(R.string.gmail_agent_question_security_note),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
             }
         },
         confirmButton = {
@@ -1131,6 +1146,52 @@ private fun ModelStatus(state: GmailUiState) {
 }
 
 @Composable
+private fun AgentSearchApprovalDialog(
+    approval: AgentSearchApprovalState,
+    onAllow: () -> Unit,
+    onReject: () -> Unit,
+    onCancel: () -> Unit,
+) {
+    val scope = approval.from?.takeIf { it.isNotBlank() }
+        ?: stringResource(R.string.gmail_agent_search_approval_all_senders)
+    AlertDialog(
+        onDismissRequest = onReject,
+        title = { Text(stringResource(R.string.gmail_agent_search_approval_title)) },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    text = stringResource(
+                        R.string.gmail_agent_search_approval_body,
+                        approval.query,
+                        scope,
+                        approval.limit,
+                    ),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onAllow) {
+                Text(stringResource(R.string.gmail_agent_search_approval_allow))
+            }
+        },
+        dismissButton = {
+            Column(horizontalAlignment = Alignment.End) {
+                TextButton(onClick = onReject) {
+                    Text(stringResource(R.string.gmail_agent_search_approval_reject))
+                }
+                TextButton(onClick = onCancel) {
+                    Text(stringResource(R.string.gmail_agent_question_cancel))
+                }
+            }
+        },
+    )
+}
+
+@Composable
 private fun SendConfirmDialog(
     title: String,
     to: String,
@@ -1138,6 +1199,7 @@ private fun SendConfirmDialog(
     body: String,
     onDismiss: () -> Unit,
     onConfirm: () -> Unit,
+    warning: String? = null,
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -1156,6 +1218,13 @@ private fun SendConfirmDialog(
                     text = stringResource(R.string.gmail_confirm_subject, subject),
                     style = MaterialTheme.typography.bodyMedium,
                 )
+                warning?.takeIf { it.isNotBlank() }?.let { text ->
+                    Text(
+                        text = text,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
                 SelectionContainer {
                     Text(body.take(1500), style = MaterialTheme.typography.bodySmall)
                 }

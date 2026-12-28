@@ -158,12 +158,18 @@ class EmailReplyAgentUseCase(
             throw EmailAgentTimeoutException()
         }
 
+        val safety = EmailReplySafetyChecker.check(
+            draft = draft,
+            currentThreadId = message.threadId,
+            evidence = evidence,
+        )
         return EmailAgentResult(
             draft = draft,
             evidence = evidence,
             toolCalls = toolCalls,
             elapsedMs = activeElapsedMs(),
             stopReason = stopReason,
+            safety = safety,
         )
     }
 

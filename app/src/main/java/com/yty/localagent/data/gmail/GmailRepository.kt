@@ -27,7 +27,7 @@ class GmailRepository(
     private val api: GmailApi,
     private val dao: GmailMessageDao,
     private val credentials: GmailCredentialStore,
-) {
+) : GmailAgentMailSource {
 
     // 「待回复」页：已读/未读都在，只要线程里还没有更晚的已发送邮件。
     // 打开邮件只标已读，不再把它从列表里拿掉；发送回复后才清掉 needs_reply。
@@ -73,7 +73,7 @@ class GmailRepository(
      * Agent 工具用的全邮箱搜索。成功结果永久缓存在 gmail_messages（unread=false），
      * 断网/接口错误时退回本地缓存，并告知上层结果可能不完整。
      */
-    suspend fun searchMail(query: MailSearchQuery): GmailHistoryResult {
+    override suspend fun searchMail(query: MailSearchQuery): GmailHistoryResult {
         val request = MailSearchQueryBuilder.build(query)
         val token = auth.freshAccessToken()
         return try {
@@ -115,7 +115,7 @@ class GmailRepository(
         }
     }
 
-    suspend fun getThread(threadId: String, limit: Int = 5): GmailHistoryResult {
+    override suspend fun getThread(threadId: String, limit: Int): GmailHistoryResult {
         if (threadId.isBlank()) return GmailHistoryResult(emptyList(), source = "gmail")
         val token = auth.freshAccessToken()
         return try {
@@ -141,7 +141,7 @@ class GmailRepository(
         }
     }
 
-    suspend fun getMail(id: String): GmailMessageEntity? {
+    override suspend fun getMail(id: String): GmailMessageEntity? {
         dao.findById(id)?.let { return it }
         val token = auth.freshAccessToken()
         val parsed = try {
