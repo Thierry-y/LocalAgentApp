@@ -93,6 +93,7 @@ dependencies {
     implementation(libs.androidx.room.ktx)
     implementation(libs.appauth)
     implementation(libs.gson)
+    implementation(libs.okhttp)
     ksp(libs.androidx.room.compiler)
     testImplementation(libs.junit)
     androidTestImplementation(platform(libs.androidx.compose.bom))

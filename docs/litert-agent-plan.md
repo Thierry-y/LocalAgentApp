@@ -1,6 +1,6 @@
 # LocalAgent 实现计划：LiteRT-LM 本地「邮件/短信摘要 + 自动回复」助理
 
-> 状态：M0–M3 已完成；M4 Gmail 真机主要流程已跑通（登录/收件箱/回复生成），M5 邮件回复 Agent 代码完成，等待真机验证（见 `docs/m5-email-agent-plan.md` / `docs/m5-email-agent-handoff.md`）。M6 新增「多模态对话页」，代码完成、构建/单测/lint 通过，等待真机验收（见 `docs/m6-chat-plan.md` / `docs/m6-chat-handoff.md`）。
+> 状态：M0–M3 已完成；M4 Gmail 真机主要流程已跑通（登录/收件箱/回复生成），M5 邮件回复 Agent 代码完成，等待真机验证（见 `docs/m5-email-agent-plan.md` / `docs/m5-email-agent-handoff.md`）。M6 新增「多模态对话页」，代码完成、构建/单测/lint 通过，等待真机验收（见 `docs/m6-chat-plan.md` / `docs/m6-chat-handoff.md`）。M7 新增「QQ 机器人」（手机前台服务 + 官方 WebSocket + Gemma4 图片输入），代码完成、构建/单测/lint 通过，等待真机验收（见 `docs/m7-qq-bot-plan.md` / `docs/m7-qq-bot-handoff.md`）。
 > 目标平台：Android，纯端侧推理（LiteRT-LM），不依赖云端 LLM
 > 相关文档：[LiteRT-LM Overview](https://developers.google.com/edge/litert-lm/overview) · [Android Kotlin 指南](https://developers.google.com/edge/litert-lm/android) · [litert-community 模型](https://huggingface.co/litert-community)
 
@@ -8,7 +8,7 @@
 
 ## 0. 进度快照（2026-12-27，接手先看这里）
 
-**当前状态：M0–M3 已完成；M4 Gmail 已实现，真机登录、收件箱、回复生成/指令改稿已跑通；M5 邮件回复 Agent 模式已实现并通过构建/单测/lint，等待真机验证；M6 多模态对话页代码完成、构建/单测/lint 通过，等待真机验收。** 当前真机模型已换到 2026-12-14 版 `gemma-4-E4B-it.litertlm`，Model probe 显示工具调用 supported，`supports_function_calling: true`。M6 用同一个模型做多轮对话与图片输入，不再下载新模型。
+**当前状态：M0–M3 已完成；M4 Gmail 已实现，真机登录、收件箱、回复生成/指令改稿已跑通；M5 邮件回复 Agent 模式已实现并通过构建/单测/lint，等待真机验证；M6 多模态对话页代码完成、构建/单测/lint 通过，等待真机验收；M7 QQ 机器人代码完成、构建/单测/lint 通过，等待真机验收。** 当前真机模型已换到 2026-12-14 版 `gemma-4-E4B-it.litertlm`，Model probe 显示工具调用 supported，`supports_function_calling: true`。M6/M7 都用同一个模型做多轮对话与图片输入，不再下载新模型。
 
 | 里程碑 | 状态 | 已验收/落地 |
 |---|---|---|
@@ -19,7 +19,8 @@
 | M4 Gmail | 🟡 真机主流程已通 | AppAuth OAuth + Keystore token / 未读同步 / MIME 解析 / 线程内回复 / 新邮件起草 + 收件人解析 + 草稿发送；DB v6；登录/收件箱/回复生成已真机验证 |
 | M5 Agent | 🟡 代码完成，待真机 | 先做 Gmail 回复 Agent（只读工具/5 次调用/60 秒/ask_user/证据）；其余工具循环/批量未读/设置随后 |
 | M6 对话页 | 🟡 代码完成，待真机 | DeepSeek 网页版风格本地聊天：持久 Conversation 多轮上下文、流式、图片输入、Room 历史（DB v8）、上下文裁剪、Markdown、停止/重生成；见 `docs/m6-chat-plan.md` / `docs/m6-chat-handoff.md` |
-| M7 打磨 | 未开始 | 模型管理 / 兼容性 / 合规 |
+| M7 QQ 机器人 | 🟡 代码完成，待真机 | 手机前台服务 + 官方 WebSocket（无公网）+ 群 @/单聊 + 纯聊天 + 按会话限频 + Gemma4 图片输入 + 独立 QQ 页 + DB v9；见 `docs/m7-qq-bot-plan.md` / `docs/m7-qq-bot-handoff.md`。原 M7「打磨」顺延为 M8 |
+| M8 打磨 | 未开始 | 模型管理 / 兼容性 / 合规 |
 
 **当前真机配置**：Redmi K70 Pro，`gemma-4-E4B-it.litertlm` 2026-12-14 版（约 3.49 GB，含最新 Gemma4 chat template 与 `supports_function_calling: true`），GPU 加载约 10 s、PSS 约 1.29 GB，`maxNumTokens=4096`。0.6B 只保留链路冒烟。
 
@@ -35,9 +36,10 @@
 - **待回复列表（2026-12-27）**：Gmail 列表改为「待回复」而不是「未读」；同步最近 7 天收件箱线程（最多 20 个），用线程内更晚的 SENT 邮件算 `needs_reply`（DB v7）。已读但未回的邮件保留；打开只标已读；本 App 回复发送后才把该线程清出待回复。
 
 **下一步（建议顺序）**：
-1. 真机验证 M5 邮件回复 Agent：先跑 Model probe 的 Test tool calling，再跑普通/复杂邮件、ask_user、取消和证据面板（见 `docs/m5-email-agent-handoff.md`）。
-2. 真机验证 M6 多模态对话页：按 `docs/m6-chat-handoff.md` 逐项跑连续上下文、图片问答、停止/重生成、转屏、重启后历史、删除会话、与 Gmail/探针互不抢占（方案见 `docs/m6-chat-plan.md` §8）。
-3. M4 剩余验收项（新邮件发送、token 重登、统一版式）与 M5 其他项、M7 打磨按原计划。
+1. 真机验证 M7 QQ 机器人：在 QQ 页填 AppSecret、开启前台服务，按 `docs/m7-qq-bot-handoff.md` 跑通群 @/单聊/图片/限频/锁屏常驻/通知/重开恢复，并确认 QQ 侧不暴露短信/Gmail 工具。
+2. 真机验证 M5 邮件回复 Agent：先跑 Model probe 的 Test tool calling，再跑普通/复杂邮件、ask_user、取消和证据面板（见 `docs/m5-email-agent-handoff.md`）。
+3. 真机验证 M6 多模态对话页：按 `docs/m6-chat-handoff.md` 逐项跑连续上下文、图片问答、停止/重生成、转屏、重启后历史、删除会话、与 Gmail/探针互不抢占（方案见 `docs/m6-chat-plan.md` §8）。
+4. M4 剩余验收项（新邮件发送、token 重登、统一版式）与 M5 其他项、M8 打磨按原计划。
 
 **构建与验证**：
 ```bash
@@ -46,13 +48,13 @@ GRADLE_USER_HOME="$PWD/.gradle-home" ANDROID_USER_HOME="$PWD/.android-home" \
 ```
 当前这组命令通过；涉及短信/推理/UI 的改动仍需真机复测后更新本快照。
 
-**回滚锚点**：`pre-m0` / `pre-m1` / `pre-m2` / `pre-m3` / `pre-m4`；M4 从 `pre-m4` 之后开始，当前 HEAD 见 `git log`。
+**回滚锚点**：`pre-m0` / `pre-m1` / `pre-m2` / `pre-m3` / `pre-m4` / `pre-m7`；M4 从 `pre-m4` 之后开始，M7 QQ 从 `pre-m7` 之后开始，当前 HEAD 见 `git log`。
 
 **给接手人的入口**：
 - 计划与决策：本文件 §5.2（回复）、§5.3（工具层）、§5.4（Room）、§5.5（短信）、§5.6（Gmail）、§7（里程碑）、§9（决策）。
 - M4 交接：§11 与 `docs/m4-gmail-handoff.md`（人工建 OAuth client、注入 client ID、真机验收）。
 - M5 邮件 Agent 计划：`docs/m5-email-agent-plan.md`（待确认，未开工）。
-- 关键代码：`ui/inbox`、`ui/reply`、`ui/gmail`、`ui/chat`、`domain/summary`、`domain/reply`、`domain/mail`、`domain/chat`、`data/sms`、`data/gmail`、`data/chat`、`core/llm`。
+- 关键代码：`ui/inbox`、`ui/reply`、`ui/gmail`、`ui/chat`、`ui/qq`、`domain/summary`、`domain/reply`、`domain/mail`、`domain/chat`、`domain/qq`、`data/sms`、`data/gmail`、`data/chat`、`data/qq`、`service`、`core/llm`、`core/security`。
 - 约束与坑：`AGENTS.md`。
 
 ---
@@ -169,7 +171,7 @@ B 的真实代价（要接受再开工）：
 
 **M0 的模型获取方式**：不内置下载器。人工从 HuggingFace 下载 `.litertlm` 后，用应用内「导入」经 SAF 复制到
 `filesDir/models/`（或 adb push 到同一目录），导入时读 `ModelInfo` 元数据并计算 SHA-256。这样 M0
-不引入网络权限，也避免在 Agent 会话里搬 GB 级文件；下载/切档管理放到 M7。
+不引入网络权限，也避免在 Agent 会话里搬 GB 级文件；下载/切档管理放到 M8。
 
 **M0 实测数据**（Redmi K70 Pro，骁龙 8 Gen 3，Qwen3-0.6B，thinking 关闭，`maxNumTokens=4096`）：
 
@@ -183,7 +185,7 @@ B 的真实代价（要接受再开工）：
 **模型能力与换档时机**：M0 只验证可行性，Qwen3-0.6B 的回答质量不足以支撑 M2 的摘要/回复验收。
 M1（短信采集 + Room + 权限向导）与模型无关，可以继续用 0.6B 做冒烟；**M2 质量验收前**把默认档位切到
 Gemma3-1B-IT（1.0 GB）或 Gemma4-E4B（3.5 GB，当前真机）/ E2B（2.6 GB，更轻的备选）。当前 APK 已支持导入多个模型并在探针页切换，
-换模型不需要改代码；需要写代码的是 M7 的下载/切档/删除管理。
+换模型不需要改代码；需要写代码的是 M8 的下载/切档/删除管理。
 
 ---
 
@@ -394,7 +396,7 @@ M1 声明/请求 `READ_SMS`；M3 已加 `SEND_SMS` 并在回复页按需请求�
 
 - `SmsManager` + `divideMessage`/`sendMultipartTextMessage` 处理超长（>70 汉字的 UCS-2 分片）。
 - 回执用 `PendingIntent` 落本地状态 `sending → sent / failed`，把 `RESULT_ERROR_NO_SERVICE` 等映射成人话。
-- 双卡：MVP 用系统默认订阅并在 UI 标注；M7 再做卡选择（需 `READ_PHONE_STATE`）。
+- 双卡：MVP 用系统默认订阅并在 UI 标注；M8 再做卡选择（需 `READ_PHONE_STATE`）。
 - 不做 MMS，检测到 MMS 线程只读不回复。
 
 **隐私**
@@ -513,7 +515,8 @@ M1 声明/请求 `READ_SMS`；M3 已加 `SEND_SMS` 并在回复页按需请求�
 | **M4 Gmail（代码完成，待真机）** | OAuth 登录与令牌管理、未读同步与 MIME 解析、回复、**新邮件起草 + 收件人解析 + 发送** | 说「给张伟写封邮件说周四会议改周五」能走完 候选确认→草稿→发送；token 过期能自动引导重登 | 3–4 d |
 | **M5 Agent（先做邮件回复 Agent）** | Gmail 回复 Agent：只读搜索/线程工具、5 次工具调用/60 秒、`ask_user`、证据来源；之后再做工具循环、批量未读、设置页 | 复杂邮件能自主查历史并生成带证据的回复；简单邮件仍走普通生成 | 邮件 Agent 约 5–8 d，其余另估 |
 | **M6 多模态对话** | DeepSeek 网页版风格本地聊天：持久 Conversation 多轮上下文、流式、停止/重生成、图片输入（视觉模型校验与降级）、Room 会话/消息、上下文裁剪、Markdown、会话列表 | 连续追问能引用上一轮；图片问答正确；离开再回/杀进程后历史还在；4096 上下文不溢出；与 Gmail/探针互不抢占 | 2–3 d |
-| **M7 打磨** | 模型管理（多档下载/切换/删除）、GPU 兼容名单与降级、性能与电量、隐私说明、上架合规 | 4 款不同 SoC 真机不崩；APK + 模型流程可交付 | 3 d |
+| **M7 QQ 机器人（代码完成，待真机）** | 手机前台服务 + 官方 WebSocket（无公网）+ 群 @/单聊 + 纯聊天（不接短信/Gmail 工具）+ 按会话限频 + Gemma4 图片输入 + 独立 QQ 页 + 独立 Room 表（DB v9） | 群里 @ 文字/图片能回复；开关/通知/锁屏常驻正常；同一会话每分钟超限被丢弃；QQ 侧不能访问设备数据 | 2–3 d |
+| **M8 打磨** | 模型管理（多档下载/切换/删除）、GPU 兼容名单与降级、性能与电量、隐私说明、上架合规 | 4 款不同 SoC 真机不崩；APK + 模型流程可交付 | 3 d |
 
 MVP = M0–M4（约 11–14 个工作日）；完整 Agent ≈ 19 个工作日。
 
@@ -573,7 +576,7 @@ MVP = M0–M4（约 11–14 个工作日）；完整 Agent ≈ 19 个工作日�
 待定：
 
 1. **Gmail OAuth 发布状态**：A) 测试模式（7 天令牌过期，够开发期用） / B) 迁 Workspace「内部」应用（不过期，需 Workspace 账号） / C) 暂时接受手动重登
-2. **回复/发信强度**：A) 一律草稿 + 确认（推荐） / B) 白名单联系人免确认 / C) 全自动（M7 之后再评估）
+2. **回复/发信强度**：A) 一律草稿 + 确认（推荐） / B) 白名单联系人免确认 / C) 全自动（M8 之后再评估）
 
 ---
 
@@ -618,4 +621,4 @@ MVP = M0–M4（约 11–14 个工作日）；完整 Agent ≈ 19 个工作日�
 4. 真机验收：登录 → 同步未读 → 打开中文邮件 → 回复自己 → 用一句话起草新邮件 → 确认发送 →
    在 Gmail 侧确认线程/正文；最后在 Google 账号里撤销授权，验证 App 会引导重新登录。
 
-**M4 不需要下载新模型**：现有 `gemma-4-E4B-it.litertlm` 足够；模型下载/切换属于 M7。
+**M4 不需要下载新模型**：现有 `gemma-4-E4B-it.litertlm` 足够；模型下载/切换属于 M8。

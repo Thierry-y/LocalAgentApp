@@ -14,6 +14,10 @@ import com.yty.localagent.data.gmail.GmailAuthManager
 import com.yty.localagent.data.gmail.GmailCredentialStore
 import com.yty.localagent.data.gmail.GmailRepository
 import com.yty.localagent.data.gmail.RecipientRepository
+import com.yty.localagent.data.qq.QqBotStatusStore
+import com.yty.localagent.data.qq.QqCredentialStore
+import com.yty.localagent.data.qq.QqRepository
+import com.yty.localagent.data.qq.QqSettingsStore
 import com.yty.localagent.data.sms.SmsReader
 import com.yty.localagent.data.sms.SmsRepository
 import com.yty.localagent.data.sms.SmsSender
@@ -46,6 +50,12 @@ class AppContainer(context: Context) {
     // M6：多模态对话。聊天表独立，不混短信/Gmail。
     val chatImageStore = ChatImageStore(context)
     val chatRepository = ChatRepository(database, chatImageStore)
+
+    // M7 QQ 机器人：消息表独立；图片复用 chat_images，AppSecret 只走 Keystore。
+    val qqSettings = QqSettingsStore(context)
+    val qqCredentials = QqCredentialStore(context)
+    val qqRepository = QqRepository(database, chatImageStore)
+    val qqStatus = QqBotStatusStore()
 
     val smsReader = SmsReader(context)
     val smsRepository = SmsRepository(database.messageDao(), smsReader)

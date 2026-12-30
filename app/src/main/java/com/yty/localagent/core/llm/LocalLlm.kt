@@ -169,6 +169,55 @@ class LocalLlm(context: Context) {
     }
 
     /**
+     * QQ 等后台通道的一轮多模态生成。历史由调用方按预算裁剪后传入，这里临时建一个
+     * Conversation，生成完立即关闭；不需要长期占用聊天页的会话。
+     *
+     * 与聊天页互斥：进入前会关闭空闲的聊天会话（下一轮聊天页会自行重建）；
+     * 如果聊天页正在生成，Mutex 会等它结束。取消/异常后原生会话一并关闭，调用方不需要 close。
+     */
+    suspend fun generateWithHistory(
+        systemPrompt: String,
+        history: List<LlmChatMessage>,
+        text: String,
+        imagePaths: List<String>,
+        maxOutputTokens: Int = ChatLimits.MAX_OUTPUT_TOKENS,
+        onChunk: (String) -> Unit = {},
+    ): LlmChatReply = gate.withLock {
+        val currentEngine = engine ?: error("Model is not loaded")
+        if (toolSessionConversation != null) throw LlmBusyException("Agent 正在使用模型")
+        if (text.isBlank() && imagePaths.isEmpty()) {
+            throw IllegalArgumentException("Message is empty")
+        }
+        if (imagePaths.isNotEmpty() && _modelCapabilities.value?.vision != true) {
+            throw IllegalStateException("Current model does not support image input")
+        }
+        withContext(dispatcher) {
+            closeChatConversationLocked()
+            val conversation = currentEngine.createConversation(
+                ConversationConfig(
+                    systemInstruction = Contents.of(systemPrompt),
+                    initialMessages = history.mapNotNull { it.toNativeMessage() },
+                    samplerConfig = SamplerConfig(
+                        topK = 40,
+                        topP = 0.95,
+                        temperature = CHAT_TEMPERATURE,
+                        seed = Random.nextInt(),
+                    ),
+                    maxOutputToken = maxOutputTokens,
+                    thinkingConfig = ThinkingConfig(enableThinking = false),
+                ),
+            )
+            _isGenerating.value = true
+            try {
+                streamEphemeral(conversation, text, imagePaths, onChunk)
+            } finally {
+                _isGenerating.value = false
+                closeConversation(conversation)
+            }
+        }
+    }
+
+    /**
      * 一次性结构化输出：用 LLGuidance 约束 JSON schema，返回完整文本。
      * 阻塞调用放在单线程 dispatcher 上；M2 的批量摘要按 batch 串行执行。
      */
@@ -576,6 +625,79 @@ class LocalLlm(context: Context) {
             chatCancelDeadlineMs.set(0L)
         }
 
+        error?.let { throw it }
+        return LlmChatReply(
+            text = result.toString(),
+            cancelled = cancelled,
+            tokenCount = readTokenCount(conversation),
+        )
+    }
+
+    /** 一次性会话的发送与取消收尾；close 由调用方在 finally 做。 */
+    private suspend fun streamEphemeral(
+        conversation: Conversation,
+        text: String,
+        imagePaths: List<String>,
+        onChunk: (String) -> Unit,
+    ): LlmChatReply {
+        val contents = ArrayList<Content>()
+        imagePaths.take(LlmLimits.MAX_NUM_IMAGES).forEach { path ->
+            if (File(path).isFile) contents += Content.ImageFile(path)
+        }
+        if (text.isNotBlank()) contents += Content.Text(text)
+        if (contents.isEmpty()) {
+            throw IllegalArgumentException("Message has no usable text or image")
+        }
+
+        val result = StringBuilder()
+        val done = CompletableDeferred<Unit>()
+        val callbacksEnabled = AtomicBoolean(true)
+        var cancelled = false
+        var error: Throwable? = null
+        val callback = object : MessageCallback {
+            override fun onMessage(message: Message) {
+                if (!callbacksEnabled.get()) return
+                val chunk = message.contents.contents
+                    .filterIsInstance<Content.Text>()
+                    .joinToString(separator = "") { it.text }
+                if (chunk.isNotEmpty()) {
+                    result.append(chunk)
+                    onChunk(chunk)
+                }
+            }
+
+            override fun onDone() {
+                done.complete(Unit)
+            }
+
+            override fun onError(throwable: Throwable) {
+                if (throwable is CancellationException) {
+                    cancelled = true
+                } else {
+                    error = throwable
+                }
+                done.complete(Unit)
+            }
+        }
+
+        try {
+            conversation.sendMessageAsync(Message.user(Contents.of(contents)), callback)
+            done.await()
+        } catch (e: CancellationException) {
+            // 服务停止/超时触发取消：先等终端回调，再让调用方 close，避免和 native 抢锁。
+            withContext(NonCancellable) {
+                runCatching { conversation.cancelProcess() }
+                    .onFailure { Log.w(TAG, "ephemeral cancelProcess failed", it) }
+                val finished = withTimeoutOrNull(CANCEL_TERMINAL_TIMEOUT_MS) { done.await() } != null
+                if (!finished) {
+                    callbacksEnabled.set(false)
+                    Log.w(TAG, "ephemeral cancel timed out waiting for terminal callback")
+                }
+            }
+            throw e
+        } finally {
+            callbacksEnabled.set(false)
+        }
         error?.let { throw it }
         return LlmChatReply(
             text = result.toString(),

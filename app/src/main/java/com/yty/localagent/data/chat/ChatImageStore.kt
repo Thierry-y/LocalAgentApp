@@ -29,26 +29,40 @@ class ChatImageStore(context: Context) {
         importDir.mkdirs()
         imagesDir.mkdirs()
         val temp = File(importDir, "import-${UUID.randomUUID()}.img")
-        var destination: File? = null
         try {
             copyWithLimit(uri, temp)
-            var bitmap = decodeSampled(temp) ?: throw ChatImageImportException("decode failed")
-            bitmap = applyExifRotation(temp, bitmap)
-            bitmap = scaleDown(bitmap)
+            normalizeToStore(temp)
+        } finally {
+            temp.delete()
+        }
+    }
+
+    /** QQ 附件等已经下载到本地的图片复用同一套旋转/缩放/JPEG 落盘逻辑；source 由调用方清理。 */
+    suspend fun importFile(source: File): String = withContext(Dispatchers.IO) {
+        imagesDir.mkdirs()
+        normalizeToStore(source)
+    }
+
+    private fun normalizeToStore(source: File): String {
+        var destination: File? = null
+        var bitmap: Bitmap? = null
+        try {
+            var working = decodeSampled(source) ?: throw ChatImageImportException("decode failed")
+            bitmap = working
+            working = applyExifRotation(source, working)
+            bitmap = working
+            working = scaleDown(working)
+            bitmap = working
 
             val outFile = File(imagesDir, "${UUID.randomUUID()}.jpg")
             destination = outFile
-            try {
-                FileOutputStream(outFile).use { output ->
-                    if (!bitmap.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, output)) {
-                        throw ChatImageImportException("compress failed")
-                    }
-                    output.flush()
+            FileOutputStream(outFile).use { output ->
+                if (!working.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, output)) {
+                    throw ChatImageImportException("compress failed")
                 }
-            } finally {
-                bitmap.recycle()
+                output.flush()
             }
-            outFile.absolutePath
+            return outFile.absolutePath
         } catch (e: ChatImageImportException) {
             destination?.delete()
             throw e
@@ -62,7 +76,7 @@ class ChatImageStore(context: Context) {
             destination?.delete()
             throw ChatImageImportException("import failed", e)
         } finally {
-            temp.delete()
+            bitmap?.let { if (!it.isRecycled) it.recycle() }
         }
     }
 

@@ -16,8 +16,10 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         RecipientEntity::class,
         ChatConversationEntity::class,
         ChatMessageEntity::class,
+        QqConversationEntity::class,
+        QqMessageEntity::class,
     ],
-    version = 8,
+    version = 9,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -33,6 +35,8 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun recipientDao(): RecipientDao
 
     abstract fun chatDao(): ChatDao
+
+    abstract fun qqDao(): QqDao
 
     companion object {
         private const val NAME = "localagent.db"
@@ -257,6 +261,61 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * M7 QQ 机器人。独立于聊天/短信/Gmail 表；external_id 唯一索引负责
+         * 平台重复推送的去重，assistant 行的 external_id 为 NULL。
+         */
+        private val MIGRATION_8_9 = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `qq_conversations` (
+                      `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                      `conversation_key` TEXT NOT NULL,
+                      `scene` TEXT NOT NULL,
+                      `target_openid` TEXT NOT NULL,
+                      `peer_nickname` TEXT,
+                      `created_at` INTEGER NOT NULL,
+                      `updated_at` INTEGER NOT NULL
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS " +
+                        "`index_qq_conversations_conversation_key` " +
+                        "ON `qq_conversations` (`conversation_key`)",
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_qq_conversations_updated_at` " +
+                        "ON `qq_conversations` (`updated_at`)",
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `qq_messages` (
+                      `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                      `conversation_id` INTEGER NOT NULL,
+                      `role` TEXT NOT NULL,
+                      `text` TEXT NOT NULL,
+                      `image_paths` TEXT NOT NULL,
+                      `sender_nickname` TEXT,
+                      `external_id` TEXT,
+                      `created_at` INTEGER NOT NULL,
+                      FOREIGN KEY(`conversation_id`) REFERENCES `qq_conversations`(`id`)
+                        ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_qq_messages_conversation_id` " +
+                        "ON `qq_messages` (`conversation_id`)",
+                )
+                db.execSQL(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS `index_qq_messages_external_id` " +
+                        "ON `qq_messages` (`external_id`)",
+                )
+            }
+        }
+
         fun build(context: Context): AppDatabase =
             Room.databaseBuilder(
                 context.applicationContext,
@@ -271,6 +330,7 @@ abstract class AppDatabase : RoomDatabase() {
                     MIGRATION_5_6,
                     MIGRATION_6_7,
                     MIGRATION_7_8,
+                    MIGRATION_8_9,
                 )
                 .build()
     }

@@ -7,19 +7,10 @@
         保持权限面最小。将来做模型下载时再按需加回。
     -->
     <uses-permission
-        android:name="android.permission.FOREGROUND_SERVICE"
-        tools:node="remove" />
-    <uses-permission
         android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC"
         tools:node="remove" />
     <uses-permission
-        android:name="android.permission.WAKE_LOCK"
-        tools:node="remove" />
-    <uses-permission
         android:name="android.permission.ACCESS_NETWORK_STATE"
-        tools:node="remove" />
-    <uses-permission
-        android:name="android.permission.RECEIVE_BOOT_COMPLETED"
         tools:node="remove" />
 
     <!-- 没有电话硬件的设备也允许安装；短信功能会由权限/向导页说明不可用。 -->
@@ -36,6 +27,16 @@
         AppAuth 的 AAR 自己也声明了 INTERNET，这里显式写出来，权限面一眼可见。
     -->
     <uses-permission android:name="android.permission.INTERNET" />
+
+    <!--
+        M7 QQ 机器人：前台服务常驻 WebSocket + 生成时短暂持唤醒锁。
+        remoteMessaging 类型避免 dataSync 的 6 小时限制；开机接收器按持久化开关恢复。
+    -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_REMOTE_MESSAGING" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
     <!--
         OAuth 回跳：AppAuth 的 RedirectUriReceiverActivity 用 appAuthRedirectScheme
@@ -68,6 +69,20 @@
         <receiver
             android:name=".data.sms.SmsStatusReceiver"
             android:exported="false" />
+
+        <service
+            android:name=".service.QqBotService"
+            android:exported="false"
+            android:foregroundServiceType="remoteMessaging" />
+
+        <receiver
+            android:name=".service.QqBootReceiver"
+            android:enabled="true"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
 
         <activity
             android:name=".MainActivity"

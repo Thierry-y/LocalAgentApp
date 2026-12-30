@@ -66,6 +66,7 @@ fun InboxScreen(
     onOpenProbe: () -> Unit,
     onOpenGmail: () -> Unit,
     onOpenChat: () -> Unit,
+    onOpenQq: () -> Unit,
     onOpenReply: (String) -> Unit,
     viewModel: InboxViewModel = viewModel(),
 ) {
@@ -98,6 +99,9 @@ fun InboxScreen(
                 actions = {
                     TextButton(onClick = onOpenChat) {
                         Text(stringResource(R.string.inbox_open_chat))
+                    }
+                    TextButton(onClick = onOpenQq) {
+                        Text(stringResource(R.string.inbox_open_qq))
                     }
                     TextButton(onClick = onOpenGmail) {
                         Text(stringResource(R.string.inbox_open_gmail))

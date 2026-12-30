@@ -13,8 +13,10 @@ import com.yty.localagent.ui.chat.ChatScreen
 import com.yty.localagent.ui.gmail.GmailScreen
 import com.yty.localagent.ui.inbox.InboxScreen
 import com.yty.localagent.ui.probe.ProbeScreen
+import com.yty.localagent.ui.qq.QqScreen
 import com.yty.localagent.ui.reply.ReplyScreen
 import com.yty.localagent.ui.theme.LocalAgentTheme
+import com.yty.localagent.service.QqBotService
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -25,6 +27,8 @@ class MainActivity : ComponentActivity() {
                 LocalAgentRoot()
             }
         }
+        // 开关仍为开时，用户重新打开 App（或服务被系统回收后）自动恢复常驻服务。
+        QqBotService.startIfEnabled(this)
     }
 }
 
@@ -33,6 +37,7 @@ private fun LocalAgentRoot() {
     var showProbe by rememberSaveable { mutableStateOf(false) }
     var showGmail by rememberSaveable { mutableStateOf(false) }
     var showChat by rememberSaveable { mutableStateOf(false) }
+    var showQq by rememberSaveable { mutableStateOf(false) }
     var probeReturnToChat by rememberSaveable { mutableStateOf(false) }
     var replyThreadId by rememberSaveable { mutableStateOf<String?>(null) }
 
@@ -60,10 +65,12 @@ private fun LocalAgentRoot() {
                 }
             },
         )
+        showQq -> QqScreen(onBack = { showQq = false })
         else -> InboxScreen(
             onOpenProbe = { showProbe = true },
             onOpenGmail = { showGmail = true },
             onOpenChat = { showChat = true },
+            onOpenQq = { showQq = true },
             onOpenReply = { threadId -> replyThreadId = threadId },
         )
     }

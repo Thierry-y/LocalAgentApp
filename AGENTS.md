@@ -1,8 +1,8 @@
 # AGENTS.md — 本仓库的工作约定（给编码 Agent）
 
-**项目**：LocalAgent — Android 端侧 AI 助理。用 LiteRT-LM 在手机上跑本地 LLM，做短信/Gmail 的摘要、回复，以及「给指定的人写封邮件」。
+**项目**：LocalAgent — Android 端侧 AI 助理。用 LiteRT-LM 在手机上跑本地 LLM，做短信/Gmail 的摘要、回复、「给指定的人写封邮件」、本地多模态对话和 QQ 群 @/单聊机器人。
 **包名**：`com.yty.localagent` · **计划书**：[docs/litert-agent-plan.md](docs/litert-agent-plan.md)（方向变更先改计划书，再改代码）
-**当前进度**：M0–M3 已完成；M4 Gmail 真机主要流程已跑通（登录/收件箱/回复生成），M5 邮件回复 Agent 代码完成并已做防提示注入加固、构建/单测/lint 通过，等待真机验证（计划 `docs/m5-email-agent-plan.md`，交接 `docs/m5-email-agent-handoff.md`）；M6 多模态对话页代码完成、构建/单测/lint 通过，等待真机验收（计划 `docs/m6-chat-plan.md`，交接 `docs/m6-chat-handoff.md`）。接手先看计划书 §0、`docs/m4-gmail-handoff.md`、`docs/m5-email-agent-plan.md`、`docs/m5-email-agent-handoff.md` 和 `docs/m6-chat-handoff.md`。
+**当前进度**：M0–M3 已完成；M4 Gmail 真机主要流程已跑通（登录/收件箱/回复生成），M5 邮件回复 Agent 代码完成并已做防提示注入加固、构建/单测/lint 通过，等待真机验证（计划 `docs/m5-email-agent-plan.md`，交接 `docs/m5-email-agent-handoff.md`）；M6 多模态对话页代码完成、构建/单测/lint 通过，等待真机验收（计划 `docs/m6-chat-plan.md`，交接 `docs/m6-chat-handoff.md`）；M7 QQ 机器人代码完成、构建/单测/lint 通过，等待真机验收（计划 `docs/m7-qq-bot-plan.md`，交接 `docs/m7-qq-bot-handoff.md`；原 M7「模型管理/打磨」顺延为 M8）。接手先看计划书 §0、`docs/m4-gmail-handoff.md`、`docs/m5-email-agent-plan.md`、`docs/m5-email-agent-handoff.md`、`docs/m6-chat-handoff.md`、`docs/m7-qq-bot-plan.md` 和 `docs/m7-qq-bot-handoff.md`。
 
 ---
 
@@ -18,6 +18,7 @@
 | 创建 Google Cloud 项目 / 启用 Gmail API / 创建 Android OAuth client | 需要账号与同意屏，包名 + SHA-1 绑定只能人工操作 |
 | 真机授权与测试 | 「允许受限设置」、运行时权限弹窗、通知使用权、电池优化白名单、OAuth 同意屏、点确认按钮 |
 | OAuth 重登 | 测试模式下 refresh token 7 天过期，只有人能重新授权 |
+| QQ 开放平台配置与 AppSecret 录入 | 需要账号登录、群主授权、真机输入 secret；Agent 不应索要或写入仓库 |
 | 花钱 / 申请配额 / 签名 / 上架 | 涉及账号与费用 |
 | 破坏性操作 | 卸载重装（丢本地库）、清 app data、删模型文件——先问再动 |
 | 验收类判断 | 「屏幕上长什么样」「这条短信摘要读起来对不对」 |
@@ -89,8 +90,12 @@
   绑定包名 + 签名 SHA-1，改完必须重新安装 APK。没配置时 App 可编译，Gmail 页会提示未配置。
 - **Gmail token**：AppAuth `AuthState` 经 Android Keystore AES-256-GCM 加密后存 SharedPreferences；
   不要改成普通 prefs，也不要把 token 写日志。
-- **Gmail 表**：`gmail_messages` / `recipients`（当前 DB v8），不要复用短信 `messages` 表。
-- **聊天表**：`chat_conversations` / `chat_messages`（DB v8），图片路径存 JSON、文件在 `filesDir/chat_images`；不要复用短信/Gmail 表。
+- **Gmail 表**：`gmail_messages` / `recipients`（当前 DB v9），不要复用短信 `messages` 表。
+- **聊天表**：`chat_conversations` / `chat_messages`（DB v9），图片路径存 JSON、文件在 `filesDir/chat_images`；不要复用短信/Gmail 表。
+- **QQ 表**：`qq_conversations` / `qq_messages`（DB v9），与聊天表分开；图片同样在 `filesDir/chat_images`。`external_id` 唯一索引吸收平台重复推送，群聊只接 `GROUP_AT_MESSAGE_CREATE`，不要处理 `GROUP_MESSAGE_CREATE`。
+- **QQ 凭据**：AppSecret 只能由用户在 QQ 页手动输入，Android Keystore 加密保存；**不要**放进 `local.properties` / BuildConfig / APK / 日志。官方建议 secret 在服务端，本项目只按「个人自用、不公开分发 APK」例外处理；要分享 APK 时必须改成服务端中转。
+- **QQ 前台服务**：`QqBotService` 使用 `remoteMessaging` 类型（不要改 `dataSync`，有 6 小时限制），需要 `FOREGROUND_SERVICE`、`FOREGROUND_SERVICE_REMOTE_MESSAGING`、`POST_NOTIFICATIONS`、`WAKE_LOCK`、`RECEIVE_BOOT_COMPLETED`；Android < 14 用两参数 `startForeground`，14+ 才传 `FOREGROUND_SERVICE_TYPE_REMOTE_MESSAGING`。
+- **QQ 能力边界**：QQ 侧是纯聊天，不能注入短信/Gmail/通讯录/邮件 Agent 工具；`QqBotRuntime` 只调用 `LocalLlm.generateWithHistory`，不要复用邮件工具执行器。发往 QQ 的消息只经腾讯官方 API。
 - **短信权限**：M1 读历史要 `READ_SMS`；M3 发回复再请求 `SEND_SMS`；`RECEIVE_SMS` 随实时监听一起推迟（按需拉取）。K70 Pro 实测直接请求即可，受限设置只作为被拒后的排查入口。
 
 ---
@@ -143,6 +148,15 @@
 | 聊天入口被短信权限向导挡住 | 入口只放在 InboxContent，首次启动短信权限未给时看不到 | 入口放在 Inbox 顶部栏（与短信权限无关）；聊天不要依赖 READ_SMS/联系人权限 |
 | 聊天图片/历史被误认为可上传 | 项目隐私红线是短信/邮件/图片都只留本机 | 聊天不新增网络权限和第三方 SDK；图片只存 `filesDir/chat_images`，`allowBackup=false` 已覆盖；日志不打印消息正文 |
 | 图片方向不对/内存爆 | 直接 `BitmapFactory.decodeFile` 原图，不处理 EXIF | 压缩前按边界算 inSampleSize、用 `android.media.ExifInterface` 处理旋转、最长边 ≤1024、JPEG 85；不要给聊天加图片加载库 |
+| QQ 网关连上但收不到消息 / 连接立刻断 | 平台事件方式不是 WebSocket、绑定了官方 AI 服务、服务范围/群权限未开，或 Identify intents 被拒 | 开放平台「事件订阅与回调方式」选 WebSocket；断开官方 AI 服务；确认群聊/单聊服务范围与群主 @ 权限；看 4013/4014；intents 固定 `1<<25` |
+| QQ 回复报 40054010 / 40054007 | QQ 对消息里的 URL 很敏感，文本长度限制也不透明 | 发送前 `QqTextSanitizer` 清洗明显 URL；按 UTF-8 字节切 1800、最多 3 片；系统提示要求简洁；失败只记状态，不静默重试 |
+| 平台重复推送同一条消息，或同 msg_id 重发失败 | 网关会重发事件；被动回复的 `msg_id+msg_seq` 会去重 | 入站内存 LRU + DB `external_id` 唯一双去重；每轮 `msg_seq` 递增；40054005 视为已送达 |
+| QQ 群主授权了「全部消息」后机器人乱回 | `GROUP_MESSAGE_CREATE` 也被下发，但本节点只做 @ | `QqInboundEventParser` 对全量模式显式返回 null；不要为了“多回几条”改成处理它 |
+| QQ 群 @ 里 @ 了别人，模型看到 `<@openid>` | 群聊内容会带成员 openid 占位 | 当前原样作为本机模型上下文，不写日志；如后续要脱敏，在 parser 里换昵称 |
+| QQ 图片下载失败/模型没有视觉 | 远程 URL 有签名时效，Gemma4 可能降级到纯文本 | 收到事件后立即下载最多 2 张；`ChatImageStore.importFile` 复用压缩/旋转；视觉不可用时只回文字或固定提示，不把图片硬塞给引擎 |
+| QQ 模型被聊天/Gmail 占用、会话被踢 | 全局只有一个 `LocalLlm`；QQ 每轮临时建 Conversation | QQ 用 `generateWithHistory`（gate 内临时会话、完成即关）；聊天页空闲会话会被关闭，下一轮由 M6 `ChatSessionNotActiveException` 重试重建；`LlmBusyException` 限时退避 |
+| QQ 前台服务没通知/被系统杀 | Android 13+ 要运行时通知权限；K70 Pro 等 ROM 会清后台 | 开启开关时请求 `POST_NOTIFICATIONS`；QQ 页提示电池优化白名单/自启动；断线持续指数退避；开机接收器+START_STICKY；真机观察 |
+| QQ 服务停止后模型还占内存 | 停止服务只停 QQ，不释放全局 `LocalLlm`（否则会打断聊天页） | 需要释放在模型探针页手动 Release；QQ 页展示模型状态；不要为了省内存去释放全局引擎 |
 
 ---
 
@@ -165,6 +179,7 @@ GRADLE_USER_HOME="$PWD/.gradle-home" ANDROID_USER_HOME="$PWD/.android-home" \
 **验证门槛**：
 
 - 任何改动至少要让 `:app:assembleDebug` 通过，再声称完成。
+- QQ 相关改动同时跑 `:app:testDebugUnitTest`（当前 208 个 JVM 单测）和 `:app:lintDebug`；AppSecret 保存、连接、群 @/单聊、图片、限频、锁屏常驻、通知和重启恢复都必须真机验证（见 `docs/m7-qq-bot-handoff.md`）。
 - 涉及推理、权限、短信收发、OAuth 的改动，**必须**由人类在真机验证后才算完成；Agent 不要凭编译通过就说「已修复」。
 - 涉及 UI 的改动，改完在回复里说明「需要真机看一眼」并列出看什么。
 
@@ -173,6 +188,7 @@ GRADLE_USER_HOME="$PWD/.gradle-home" ANDROID_USER_HOME="$PWD/.android-home" \
 ## 6. 隐私与安全红线
 
 - 短信/邮件正文**只留在设备本地**（Room + 用户目录）；不写日志、不上报、不发往任何第三方服务器。唯一的出网是 Google API（Gmail）。
+- **M7 例外**：只有用户在 QQ 页显式开启并启用前台服务时，QQ 消息才会经腾讯官方 API 出入；QQ 消息/昵称/openid 只存本机 `qq_*` 表与 `chat_images`，日志不打印正文/昵称/openid/secret/token。短信、Gmail、通讯录、邮件 Agent 内容仍然绝不发往 QQ，也不作为 QQ 侧工具。
 - 不引入任何分析/广告/崩溃上报 SDK；若将来要接，先做脱敏方案并征求同意。
 - OAuth token 存 `EncryptedSharedPreferences` / Keystore，不进普通 `SharedPreferences`。
 - **不把真实短信、邮箱地址、姓名粘进代码、测试 fixture、commit message 或 issue 文本**。测试数据一律用明显假的号码/地址。
@@ -204,6 +220,7 @@ GRADLE_USER_HOME="$PWD/.gradle-home" ANDROID_USER_HOME="$PWD/.android-home" \
 - Gmail OAuth 接入、token 存储改造
 - 模型/后端切换这类会动 `Engine` 生命周期的重构
 - 批量移动/重命名文件、改包结构
+- QQ 机器人接入、前台服务/WebSocket/新权限与 AppSecret 存储
 
 判断口径：**如果这次改动失败需要整体回滚，回滚成本 > 5 分钟的，就属于大改。**
 
@@ -225,7 +242,7 @@ git push origin main --tags
 
 ### 8.4 绝不推送
 
-`*.litertlm`、`.gradle-home/`、`.android-home/`、`local.properties`、`keystore`/`*.jks`、OAuth client secret、真实短信/邮件样本、`.idea/` 变更。
+`*.litertlm`、`.gradle-home/`、`.android-home/`、`local.properties`、`keystore`/`*.jks`、OAuth client secret、**QQ AppSecret**、真实短信/邮件/QQ 样本、`.idea/` 变更。
 
 ### 8.5 失败处理
 
@@ -252,11 +269,14 @@ git push origin main --tags
 | Kotlin | 2.4.21（M0 已升级） |
 | Compose BOM | 2026.02.01 |
 | 推理库 | `com.google.ai.edge.litertlm:litertlm-android:0.20.1` |
-| Room / KSP | 2.8.5 / 2.3.15（KSP 2.3 起与 Kotlin 版本解耦）；当前 DB v8（M6 聊天） |
+| Room / KSP | 2.8.5 / 2.3.15（KSP 2.3 起与 Kotlin 版本解耦）；当前 DB v9（M7 QQ 机器人） |
 | 打包 ABI | `arm64-v8a` / `x86_64`（AAR 只有这两个） |
 | Gmail scope | `gmail.readonly` + `gmail.compose` |
 | Gmail OAuth client | `local.properties` 的 `gmail.clientId`；redirect `com.googleusercontent.apps.<id>:/oauth2redirect` |
-| Gmail 库 | AppAuth 0.11.1；token Keystore AES-GCM；当前 DB v8 |
+| Gmail 库 | AppAuth 0.11.1；token Keystore AES-GCM；当前 DB v9 |
+| QQ 接入 | 官方 QQ Bot WebSocket + REST；`https://api.bot.qq.com`；`POST /app/getAppAccessToken`；intents `GROUP_AND_C2C_EVENT (1<<25)`；OkHttp 5.5.1；AppID 默认 `1906859639`；FGS `remoteMessaging` |
+| QQ 表 | `qq_conversations` / `qq_messages`（DB v9）；`external_id = scene:msg_id` 唯一；图片在 `chat_images` |
+| QQ 服务 | `QqBotService` 常驻前台；`QqBotRuntime` 单 worker；按群/单聊入站限频（默认 6/min）；`LocalLlm.generateWithHistory` 输出上限 512 |
 
 **模型清单**
 
@@ -267,7 +287,7 @@ git push origin main --tags
 | 高质量（当前真机） | `gemma-4-E4B-it.litertlm` | ~3.5 GB | litert-community/gemma-4-E4B-it-litert-lm（需接受 license） |
 | 备选 | `gemma-4-E2B-it.litertlm` | ~2583 MB | litert-community/gemma-4-E2B-it-litert-lm（需接受 license） |
 
-M0 用 Qwen3-0.6B 只验证链路；当前真机已用 Gemma4-E4B-IT（约 3.5 GB，GPU 加载约 10 s、PSS 约 1.29 GB），E2B 是更轻备选。换模型不需要改推理代码，导入后在探针页切换即可。**M4 Gmail / M6 聊天不需要下载新模型**，现有模型只用于生成邮件正文/回复/本地对话；M6 是否支持图片由探针页 `Vision` 探测结果决定。摘要缓存在 `thread_summaries` 表（按会话），换模型后点「清除摘要」再重新生成。M2 按会话聚合、只摘要未闭环会话；M3 做回复草稿、编辑、模型改写和发送。分类用 prompt + `SummaryCategoryNormalizer` 校正生活类（包裹/保险/账单/医疗），验证码支持中英法。
+M0 用 Qwen3-0.6B 只验证链路；当前真机已用 Gemma4-E4B-IT（约 3.5 GB，GPU 加载约 10 s、PSS 约 1.29 GB），E2B 是更轻备选。换模型不需要改推理代码，导入后在探针页切换即可。**M4 Gmail / M6 聊天 / M7 QQ 不需要下载新模型**，现有模型只用于生成邮件正文/回复/本地对话/QQ 聊天；M6/M7 是否支持图片由探针页 `Vision` 探测结果决定。摘要缓存在 `thread_summaries` 表（按会话），换模型后点「清除摘要」再重新生成。M2 按会话聚合、只摘要未闭环会话；M3 做回复草稿、编辑、模型改写和发送。分类用 prompt + `SummaryCategoryNormalizer` 校正生活类（包裹/保险/账单/医疗），验证码支持中英法。
 
 **API 不确定时的自查**（比翻文档快，且是当前安装版本的事实）：
 
@@ -282,4 +302,4 @@ javap -p -cp cls com.google.ai.edge.litertlm.Conversation | head -40
 
 **0.20.1 的签名细节**：`getBenchmarkInfo()` 带 `@ExperimentalApi`，调用处要 `@OptIn(ExperimentalApi::class)`；并且必须在 Engine 初始化前设置 `ExperimentalFlags.enableBenchmark = true`，否则只会拿到 `Benchmark is not enabled`；`getTokenCount()`、`ModelInfo.maxContextTokens()` 是函数不是属性；`ModelInfo.from(path)` 可以在不加载 Engine 的情况下读元数据，用来校验模型文件。
 
-**参考文档**：[LiteRT-LM Overview](https://developers.google.com/edge/litert-lm/overview) · [Android Kotlin 指南](https://developers.google.com/edge/litert-lm/android) · [litert-community](https://huggingface.co/litert-community) · [dsh-go（权限/通知/前台服务参考）](https://github.com/ccch1mneyyy/dsh-go)
+**参考文档**：[LiteRT-LM Overview](https://developers.google.com/edge/litert-lm/overview) · [Android Kotlin 指南](https://developers.google.com/edge/litert-lm/android) · [litert-community](https://huggingface.co/litert-community) · [QQ 开放平台机器人文档](https://bot.q.qq.com/wiki/) · [dsh-go（权限/通知/前台服务参考）](https://github.com/ccch1mneyyy/dsh-go)
