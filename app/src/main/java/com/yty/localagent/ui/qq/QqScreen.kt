@@ -5,6 +5,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.os.PowerManager
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -73,6 +74,10 @@ fun QqScreen(
     var notificationsAllowed by remember {
         mutableStateOf(NotificationManagerCompat.from(context).areNotificationsEnabled())
     }
+    val powerManager = remember { context.getSystemService(PowerManager::class.java) }
+    var ignoringBatteryOptimization by remember {
+        mutableStateOf(powerManager?.isIgnoringBatteryOptimizations(context.packageName) == true)
+    }
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission(),
     ) {
@@ -82,6 +87,8 @@ fun QqScreen(
     LifecycleResumeEffect(Unit) {
         viewModel.refresh()
         notificationsAllowed = NotificationManagerCompat.from(context).areNotificationsEnabled()
+        ignoringBatteryOptimization =
+            powerManager?.isIgnoringBatteryOptimizations(context.packageName) == true
         onPauseOrDispose { }
     }
 
@@ -132,6 +139,7 @@ fun QqScreen(
                 ServiceCard(
                     state = state,
                     notificationsAllowed = notificationsAllowed,
+                    ignoringBatteryOptimization = ignoringBatteryOptimization,
                     onToggle = { enabled ->
                         if (enabled && Build.VERSION.SDK_INT >= 33 &&
                             ContextCompat.checkSelfPermission(
@@ -146,13 +154,26 @@ fun QqScreen(
                     onOpenNotificationSettings = {
                         openNotificationSettings(context)
                     },
+                    onRequestIgnoreBatteryOptimization = {
+                        requestIgnoreBatteryOptimization(context)
+                    },
+                    onOpenAppInfo = { openAppInfo(context) },
                 )
             }
             item {
                 RateCard(state = state, onChange = viewModel::changeLimit)
             }
             item { ModelCard(state = state) }
-            item { StatusCard(state = state) }
+            item {
+                StatusCard(
+                    state = state,
+                    ignoringBatteryOptimization = ignoringBatteryOptimization,
+                    onRequestIgnoreBatteryOptimization = {
+                        requestIgnoreBatteryOptimization(context)
+                    },
+                    onReconnect = viewModel::reconnect,
+                )
+            }
             item {
                 Text(
                     text = stringResource(R.string.qq_conversations_title),
@@ -273,8 +294,11 @@ private fun CredentialsCard(
 private fun ServiceCard(
     state: QqUiState,
     notificationsAllowed: Boolean,
+    ignoringBatteryOptimization: Boolean,
     onToggle: (Boolean) -> Unit,
     onOpenNotificationSettings: () -> Unit,
+    onRequestIgnoreBatteryOptimization: () -> Unit,
+    onOpenAppInfo: () -> Unit,
 ) {
     SectionCard(stringResource(R.string.qq_service_title)) {
         Row(
@@ -297,6 +321,19 @@ private fun ServiceCard(
             TextButton(onClick = onOpenNotificationSettings) {
                 Text(stringResource(R.string.qq_notifications_settings))
             }
+        }
+        if (!ignoringBatteryOptimization) {
+            Text(
+                text = stringResource(R.string.qq_battery_restricted),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+            )
+            TextButton(onClick = onRequestIgnoreBatteryOptimization) {
+                Text(stringResource(R.string.qq_battery_request))
+            }
+        }
+        TextButton(onClick = onOpenAppInfo) {
+            Text(stringResource(R.string.qq_open_app_info))
         }
         Text(
             text = stringResource(R.string.qq_service_hint),
@@ -389,7 +426,12 @@ private fun llmStateText(state: LlmState): String = when (state) {
 }
 
 @Composable
-private fun StatusCard(state: QqUiState) {
+private fun StatusCard(
+    state: QqUiState,
+    ignoringBatteryOptimization: Boolean,
+    onRequestIgnoreBatteryOptimization: () -> Unit,
+    onReconnect: () -> Unit,
+) {
     SectionCard(stringResource(R.string.qq_status_title)) {
         val status = state.status
         Text(
@@ -406,6 +448,21 @@ private fun StatusCard(state: QqUiState) {
                 stringResource(connectionTextRes(status.connection)),
             ),
         )
+        if (state.enabled) {
+            TextButton(onClick = onReconnect) {
+                Text(stringResource(R.string.qq_reconnect))
+            }
+        }
+        if (!ignoringBatteryOptimization) {
+            Text(
+                text = stringResource(R.string.qq_battery_restricted),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+            )
+            TextButton(onClick = onRequestIgnoreBatteryOptimization) {
+                Text(stringResource(R.string.qq_battery_request))
+            }
+        }
         status.lastError?.takeIf { it.isNotBlank() }?.let {
             Text(
                 text = stringResource(R.string.qq_status_last_error, it),
@@ -562,4 +619,27 @@ private fun openNotificationSettings(context: android.content.Context) {
         )
     }
     runCatching { context.startActivity(intent) }
+}
+
+private fun requestIgnoreBatteryOptimization(context: android.content.Context) {
+    val direct = Intent(
+        Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+        Uri.parse("package:${context.packageName}"),
+    )
+    if (runCatching { context.startActivity(direct) }.isFailure) {
+        runCatching {
+            context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+        }
+    }
+}
+
+private fun openAppInfo(context: android.content.Context) {
+    runCatching {
+        context.startActivity(
+            Intent(
+                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                Uri.fromParts("package", context.packageName, null),
+            ),
+        )
+    }
 }

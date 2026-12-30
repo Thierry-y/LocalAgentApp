@@ -408,9 +408,12 @@
     <string name="qq_error_clear_failed">Could not clear QQ history.</string>
     <string name="qq_service_title">Foreground service</string>
     <string name="qq_service_switch">Run QQ bot in foreground</string>
-    <string name="qq_service_hint">WebSocket stays connected while the service runs. Gemma4 stays loaded in memory; keep the phone charged and allow autostart/battery exemption.</string>
+    <string name="qq_service_hint">WebSocket stays connected while the service runs. Gemma4 stays loaded and the service holds a CPU wake lock; keep the phone charged and allow autostart/battery exemption.</string>
     <string name="qq_notifications_off">Notifications are off. Allow them so the foreground service stays visible.</string>
     <string name="qq_notifications_settings">Notification settings</string>
+    <string name="qq_battery_restricted">Battery optimization may cut the background connection. Disable it and allow autostart.</string>
+    <string name="qq_battery_request">Disable battery optimization</string>
+    <string name="qq_open_app_info">App info</string>
     <string name="qq_notification_channel">QQ bot</string>
     <string name="qq_notification_channel_description">Keeps the QQ bot connection running.</string>
     <string name="qq_notification_title">QQ bot running</string>
@@ -449,6 +452,7 @@
     <string name="qq_status_last_reply">Last reply: %1$s</string>
     <string name="qq_status_counts">Dropped — rate limit: %1$d, queue full: %2$d; duplicates: %3$d</string>
     <string name="qq_status_last_skip">Last skip: %1$s</string>
+    <string name="qq_reconnect">Reconnect</string>
     <string name="qq_skip_duplicate">duplicate message</string>
     <string name="qq_skip_rate_limit">rate limit</string>
     <string name="qq_skip_queue_full">queue full</string>

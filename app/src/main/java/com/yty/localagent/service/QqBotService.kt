@@ -5,11 +5,14 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
+import android.os.PowerManager
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
@@ -35,11 +38,22 @@ class QqBotService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var runtime: QqBotRuntime? = null
     private var statusJob: Job? = null
+    private var serviceWakeLock: PowerManager.WakeLock? = null
+    private val screenOnReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action == Intent.ACTION_SCREEN_ON ||
+                intent?.action == Intent.ACTION_USER_PRESENT
+            ) {
+                runtime?.requestReconnect()
+            }
+        }
+    }
 
     private val container get() = (application as LocalAgentApplication).container
 
     override fun onCreate() {
         super.onCreate()
+        Log.i(TAG, "created")
         createNotificationChannel()
         if (!startForegroundSafely()) {
             stopSelf()
@@ -53,6 +67,7 @@ class QqBotService : Service() {
         container.qqStatus.update {
             QqBotStatus(running = true, connection = QqConnectionState.CONNECTING)
         }
+        acquireServiceWakeLock()
         val rt = QqBotRuntime(
             context = this,
             scope = scope,
@@ -71,6 +86,20 @@ class QqBotService : Service() {
                 updateNotification(status)
             }
         }
+        runCatching {
+            ContextCompat.registerReceiver(
+                this,
+                screenOnReceiver,
+                IntentFilter().apply {
+                    addAction(Intent.ACTION_SCREEN_ON)
+                    addAction(Intent.ACTION_USER_PRESENT)
+                },
+                ContextCompat.RECEIVER_NOT_EXPORTED,
+            )
+        }.onFailure {
+            Log.w(TAG, "screen receiver registration failed (${it.javaClass.simpleName})")
+        }
+        Log.i(TAG, "started")
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -78,18 +107,24 @@ class QqBotService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
+        if (intent?.action == ACTION_RECONNECT) {
+            runtime?.requestReconnect()
+        }
         return START_STICKY
     }
 
     override fun onDestroy() {
+        runCatching { unregisterReceiver(screenOnReceiver) }
         statusJob?.cancel()
         statusJob = null
         runtime?.stop()
         runtime = null
+        releaseServiceWakeLock()
         scope.cancel()
         container.qqStatus.update {
             it.copy(running = false, connection = QqConnectionState.STOPPED)
         }
+        Log.i(TAG, "destroyed")
         super.onDestroy()
     }
 
@@ -134,6 +169,32 @@ class QqBotService : Service() {
         }
     }
 
+    private fun acquireServiceWakeLock() {
+        if (serviceWakeLock?.isHeld == true) return
+        val powerManager = getSystemService(PowerManager::class.java) ?: return
+        runCatching {
+            serviceWakeLock = powerManager.newWakeLock(
+                PowerManager.PARTIAL_WAKE_LOCK,
+                SERVICE_WAKE_LOCK_TAG,
+            ).apply {
+                setReferenceCounted(false)
+                acquire()
+            }
+        }.onSuccess {
+            Log.i(TAG, "service wake lock acquired")
+        }.onFailure {
+            Log.w(TAG, "service wake lock failed (${it.javaClass.simpleName})")
+        }
+    }
+
+    private fun releaseServiceWakeLock() {
+        val lock = serviceWakeLock
+        serviceWakeLock = null
+        runCatching {
+            if (lock?.isHeld == true) lock.release()
+        }
+    }
+
     private fun buildNotification(status: QqBotStatus): Notification {
         val openApp = PendingIntent.getActivity(
             this,
@@ -167,6 +228,8 @@ class QqBotService : Service() {
         private const val TAG = "QqBotService"
         private const val CHANNEL_ID = "qq_bot"
         private const val NOTIFICATION_ID = 7001
+        private const val SERVICE_WAKE_LOCK_TAG = "localagent:qq:service"
+        private const val ACTION_RECONNECT = "com.yty.localagent.action.QQ_RECONNECT"
 
         fun start(context: Context): Boolean = runCatching {
             ContextCompat.startForegroundService(
@@ -179,6 +242,18 @@ class QqBotService : Service() {
 
         fun stop(context: Context) {
             context.stopService(Intent(context, QqBotService::class.java))
+        }
+
+        /** 手动打断重连退避；服务未运行时按当前开关/凭据重新拉起。 */
+        fun reconnect(context: Context) {
+            runCatching {
+                ContextCompat.startForegroundService(
+                    context,
+                    Intent(context, QqBotService::class.java).setAction(ACTION_RECONNECT),
+                )
+            }.onFailure {
+                Log.w(TAG, "reconnect failed (${it.javaClass.simpleName})")
+            }
         }
 
         /** App 启动/开机时用：只按持久化开关和凭据恢复，不凭内存状态。 */

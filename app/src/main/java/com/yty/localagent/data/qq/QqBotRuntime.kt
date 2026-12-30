@@ -1,15 +1,15 @@
 package com.yty.localagent.data.qq
 
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.Network
 import android.os.PowerManager
 import android.util.Log
 import com.google.gson.JsonElement
 import com.yty.localagent.core.llm.BackendKind
 import com.yty.localagent.core.llm.ChatLimits
 import com.yty.localagent.core.llm.LlmBusyException
-import com.yty.localagent.core.llm.LlmChatMessage
 import com.yty.localagent.core.llm.LlmChatReply
-import com.yty.localagent.core.llm.LlmChatRole
 import com.yty.localagent.core.llm.LlmLimits
 import com.yty.localagent.core.llm.LlmState
 import com.yty.localagent.core.llm.LocalLlm
@@ -20,11 +20,13 @@ import com.yty.localagent.domain.chat.ChatMessage
 import com.yty.localagent.domain.chat.ChatMessageStatus
 import com.yty.localagent.domain.chat.ChatRole
 import com.yty.localagent.domain.qq.QqHistoryMessage
+import com.yty.localagent.domain.qq.QqIdentityGuard
 import com.yty.localagent.domain.qq.QqMessageSplitter
 import com.yty.localagent.domain.qq.QqPrompt
 import com.yty.localagent.domain.qq.QqReplyLimiter
 import com.yty.localagent.domain.qq.QqScene
 import com.yty.localagent.domain.qq.QqTextSanitizer
+import com.yty.localagent.domain.qq.QqTranscript
 import java.io.File
 import java.io.IOException
 import java.util.LinkedHashMap
@@ -122,6 +124,18 @@ class QqBotRuntime(
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Long>?): Boolean =
             size > MAX_RECENT_IDS
     }
+    private val connectivityManager = appContext.getSystemService(ConnectivityManager::class.java)
+    private val networkCallback = object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: Network) {
+            if (stopped.get()) return
+            Log.i(TAG, "network available")
+            gateway.nudge()
+        }
+
+        override fun onLost(network: Network) {
+            Log.i(TAG, "network lost")
+        }
+    }
 
     fun start() {
         if (started) return
@@ -137,10 +151,14 @@ class QqBotRuntime(
         workerJob = scope.launch { runWorker() }
         preloadJob = scope.launch { preloadModel() }
         gateway.start()
+        runCatching { connectivityManager?.registerDefaultNetworkCallback(networkCallback) }
+            .onFailure { Log.w(TAG, "network callback registration failed (${it.javaClass.simpleName})") }
+        Log.i(TAG, "runtime started")
     }
 
     fun stop() {
         if (!stopped.compareAndSet(false, true)) return
+        runCatching { connectivityManager?.unregisterNetworkCallback(networkCallback) }
         gateway.stop()
         inbound.close()
         workerJob?.cancel()
@@ -152,6 +170,12 @@ class QqBotRuntime(
         runCatching { wsClient.dispatcher.executorService.shutdown() }
         runCatching { apiClient.connectionPool.evictAll() }
         runCatching { wsClient.connectionPool.evictAll() }
+        Log.i(TAG, "runtime stopped")
+    }
+
+    /** 服务收到“重新连接”或屏幕亮起等信号时调用；只打断重连退避，不重建连接对象。 */
+    fun requestReconnect() {
+        if (!stopped.get()) gateway.nudge()
     }
 
     private fun handleGatewayEvent(eventName: String, data: JsonElement) {
@@ -380,7 +404,9 @@ class QqBotRuntime(
             val inputTokens = ChatContextPlanner.estimateTokens(modelText) +
                 ChatContextPlanner.MESSAGE_OVERHEAD_TOKENS +
                 effectiveImages.size * ChatContextPlanner.IMAGE_TOKEN_ESTIMATE
-            if (inputTokens + systemOverhead + QQ_MAX_OUTPUT_TOKENS > LlmLimits.MAX_CONTEXT_TOKENS) {
+            if (inputTokens + systemOverhead + QQ_TRANSCRIPT_OVERHEAD_TOKENS +
+                QQ_MAX_OUTPUT_TOKENS > LlmLimits.MAX_CONTEXT_TOKENS
+            ) {
                 statusStore.update { it.copy(lastSkip = QqSkipReason.TOO_LONG) }
                 deliverReply(
                     conversation.id,
@@ -397,22 +423,20 @@ class QqBotRuntime(
                 incomingImagePaths = effectiveImages,
                 maxContextTokens = LlmLimits.MAX_CONTEXT_TOKENS,
                 maxOutputTokens = QQ_MAX_OUTPUT_TOKENS,
-                overheadTokens = systemOverhead,
+                overheadTokens = systemOverhead + QQ_TRANSCRIPT_OVERHEAD_TOKENS,
                 maxImagesInContext = LlmLimits.MAX_NUM_IMAGES,
                 supportsVision = vision,
             )
             val systemPrompt = QqPrompt.system(event.scene, plan.trimmed)
-            val chatHistory = plan.entries.map { entry ->
-                LlmChatMessage(
-                    role = if (entry.role == ChatRole.USER) LlmChatRole.USER else LlmChatRole.ASSISTANT,
-                    text = entry.text,
-                    imagePaths = entry.imagePaths,
-                )
-            }
+            // 不依赖 initialMessages 回放：把历史明确放进当前轮，Gemma4 真机上更可靠。
+            val fullPrompt = QqTranscript.build(
+                entries = plan.entries,
+                currentText = modelText,
+                identityName = QqPrompt.IDENTITY_NAME,
+            )
             val reply = generateReply(
                 systemPrompt = systemPrompt,
-                history = chatHistory,
-                modelText = modelText,
+                modelText = fullPrompt,
                 imagePaths = effectiveImages,
             ) ?: return
             if (reply.cancelled) {
@@ -424,7 +448,13 @@ class QqBotRuntime(
                 statusStore.update { it.copy(lastSkip = QqSkipReason.EMPTY_REPLY) }
                 return
             }
-            deliverReply(conversation.id, event, replyText)
+            // 身份类问题如果模型仍然自称 Gemma/Google 等基础模型，直接改写成产品身份。
+            val finalReplyText = QqIdentityGuard.maybeRewrite(
+                userText = rawText,
+                reply = replyText,
+                identityName = QqPrompt.IDENTITY_NAME,
+            )
+            deliverReply(conversation.id, event, finalReplyText)
         } catch (e: CancellationException) {
             throw e
         } catch (e: QqModelUnavailableException) {
@@ -446,7 +476,6 @@ class QqBotRuntime(
 
     private suspend fun generateReply(
         systemPrompt: String,
-        history: List<LlmChatMessage>,
         modelText: String,
         imagePaths: List<String>,
     ): LlmChatReply? {
@@ -457,7 +486,7 @@ class QqBotRuntime(
                 val reply = withTimeoutOrNull(GENERATION_TIMEOUT_MS) {
                     localLlm.generateWithHistory(
                         systemPrompt = systemPrompt,
-                        history = history,
+                        history = emptyList(),
                         text = modelText,
                         imagePaths = imagePaths,
                         maxOutputTokens = QQ_MAX_OUTPUT_TOKENS,
@@ -651,6 +680,7 @@ class QqBotRuntime(
         const val MAX_IMAGES_PER_MESSAGE = 2
         const val MAX_IMAGE_BYTES = 20L * 1024 * 1024
         const val QQ_MAX_OUTPUT_TOKENS = 512
+        const val QQ_TRANSCRIPT_OVERHEAD_TOKENS = 160
         const val GENERATION_TIMEOUT_MS = 300_000L
         const val BUSY_RETRY_DELAY_MS = 5_000L
         const val MAX_BUSY_RETRIES = 24

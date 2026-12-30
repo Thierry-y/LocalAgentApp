@@ -408,9 +408,12 @@
     <string name="qq_error_clear_failed">清除 QQ 历史失败。</string>
     <string name="qq_service_title">前台服务</string>
     <string name="qq_service_switch">在前台运行 QQ 机器人</string>
-    <string name="qq_service_hint">服务运行期间 WebSocket 保持连接；Gemma4 会常驻内存。请保持充电，并允许自启动/电池优化白名单。</string>
+    <string name="qq_service_hint">服务运行期间 WebSocket 保持连接；Gemma4 会常驻内存，服务还会持有 CPU 唤醒锁。请保持充电，并允许自启动/电池优化白名单。</string>
     <string name="qq_notifications_off">通知权限未开启。开启后前台服务通知才能显示。</string>
     <string name="qq_notifications_settings">通知设置</string>
+    <string name="qq_battery_restricted">电池优化可能切断后台连接；请关闭电池优化并允许自启动。</string>
+    <string name="qq_battery_request">关闭电池优化</string>
+    <string name="qq_open_app_info">应用信息</string>
     <string name="qq_notification_channel">QQ 机器人</string>
     <string name="qq_notification_channel_description">保持 QQ 机器人连接运行。</string>
     <string name="qq_notification_title">QQ 机器人运行中</string>
@@ -449,6 +452,7 @@
     <string name="qq_status_last_reply">最近回复：%1$s</string>
     <string name="qq_status_counts">已丢弃 —— 频率限制：%1$d，队列已满：%2$d；重复消息：%3$d</string>
     <string name="qq_status_last_skip">最近跳过：%1$s</string>
+    <string name="qq_reconnect">重新连接</string>
     <string name="qq_skip_duplicate">重复消息</string>
     <string name="qq_skip_rate_limit">频率限制</string>
     <string name="qq_skip_queue_full">队列已满</string>

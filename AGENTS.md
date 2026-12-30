@@ -2,7 +2,7 @@
 
 **项目**：LocalAgent — Android 端侧 AI 助理。用 LiteRT-LM 在手机上跑本地 LLM，做短信/Gmail 的摘要、回复、「给指定的人写封邮件」、本地多模态对话和 QQ 群 @/单聊机器人。
 **包名**：`com.yty.localagent` · **计划书**：[docs/litert-agent-plan.md](docs/litert-agent-plan.md)（方向变更先改计划书，再改代码）
-**当前进度**：M0–M3 已完成；M4 Gmail 真机主要流程已跑通（登录/收件箱/回复生成），M5 邮件回复 Agent 代码完成并已做防提示注入加固、构建/单测/lint 通过，等待真机验证（计划 `docs/m5-email-agent-plan.md`，交接 `docs/m5-email-agent-handoff.md`）；M6 多模态对话页代码完成、构建/单测/lint 通过，等待真机验收（计划 `docs/m6-chat-plan.md`，交接 `docs/m6-chat-handoff.md`）；M7 QQ 机器人代码完成、构建/单测/lint 通过，等待真机验收（计划 `docs/m7-qq-bot-plan.md`，交接 `docs/m7-qq-bot-handoff.md`；原 M7「模型管理/打磨」顺延为 M8）。接手先看计划书 §0、`docs/m4-gmail-handoff.md`、`docs/m5-email-agent-plan.md`、`docs/m5-email-agent-handoff.md`、`docs/m6-chat-handoff.md`、`docs/m7-qq-bot-plan.md` 和 `docs/m7-qq-bot-handoff.md`。
+**当前进度**：M0–M3 已完成；M4 Gmail 真机主要流程已跑通（登录/收件箱/回复生成），M5 邮件回复 Agent 代码完成并已做防提示注入加固、构建/单测/lint 通过，等待真机验证（计划 `docs/m5-email-agent-plan.md`，交接 `docs/m5-email-agent-handoff.md`）；M6 多模态对话页代码完成、构建/单测/lint 通过，等待真机验收（计划 `docs/m6-chat-plan.md`，交接 `docs/m6-chat-handoff.md`）；M7 QQ 机器人已完成第一轮真机反馈修复（身份、多轮、后台断线），构建/单测/lint 通过，等待复测（计划 `docs/m7-qq-bot-plan.md`，交接 `docs/m7-qq-bot-handoff.md`；原 M7「模型管理/打磨」顺延为 M8）。接手先看计划书 §0、`docs/m4-gmail-handoff.md`、`docs/m5-email-agent-plan.md`、`docs/m5-email-agent-handoff.md`、`docs/m6-chat-handoff.md`、`docs/m7-qq-bot-plan.md` 和 `docs/m7-qq-bot-handoff.md`。
 
 ---
 
@@ -94,7 +94,7 @@
 - **聊天表**：`chat_conversations` / `chat_messages`（DB v9），图片路径存 JSON、文件在 `filesDir/chat_images`；不要复用短信/Gmail 表。
 - **QQ 表**：`qq_conversations` / `qq_messages`（DB v9），与聊天表分开；图片同样在 `filesDir/chat_images`。`external_id` 唯一索引吸收平台重复推送，群聊只接 `GROUP_AT_MESSAGE_CREATE`，不要处理 `GROUP_MESSAGE_CREATE`。
 - **QQ 凭据**：AppSecret 只能由用户在 QQ 页手动输入，Android Keystore 加密保存；**不要**放进 `local.properties` / BuildConfig / APK / 日志。官方建议 secret 在服务端，本项目只按「个人自用、不公开分发 APK」例外处理；要分享 APK 时必须改成服务端中转。
-- **QQ 前台服务**：`QqBotService` 使用 `remoteMessaging` 类型（不要改 `dataSync`，有 6 小时限制），需要 `FOREGROUND_SERVICE`、`FOREGROUND_SERVICE_REMOTE_MESSAGING`、`POST_NOTIFICATIONS`、`WAKE_LOCK`、`RECEIVE_BOOT_COMPLETED`；Android < 14 用两参数 `startForeground`，14+ 才传 `FOREGROUND_SERVICE_TYPE_REMOTE_MESSAGING`。
+- **QQ 前台服务**：`QqBotService` 使用 `remoteMessaging` 类型（不要改 `dataSync`，有 6 小时限制），需要 `FOREGROUND_SERVICE`、`FOREGROUND_SERVICE_REMOTE_MESSAGING`、`POST_NOTIFICATIONS`、`WAKE_LOCK`、`RECEIVE_BOOT_COMPLETED`、`ACCESS_NETWORK_STATE`、`REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`；Android < 14 用两参数 `startForeground`，14+ 才传 `FOREGROUND_SERVICE_TYPE_REMOTE_MESSAGING`。服务运行期持有服务级 PARTIAL_WAKE_LOCK，网络恢复/亮屏时用 `QqGatewayClient.nudge` 打断重连退避；QQ 页提供关闭电池优化/应用信息/重新连接；不要移除这些保活逻辑而不真机复测锁屏场景。
 - **QQ 能力边界**：QQ 侧是纯聊天，不能注入短信/Gmail/通讯录/邮件 Agent 工具；`QqBotRuntime` 只调用 `LocalLlm.generateWithHistory`，不要复用邮件工具执行器。发往 QQ 的消息只经腾讯官方 API。
 - **短信权限**：M1 读历史要 `READ_SMS`；M3 发回复再请求 `SEND_SMS`；`RECEIVE_SMS` 随实时监听一起推迟（按需拉取）。K70 Pro 实测直接请求即可，受限设置只作为被拒后的排查入口。
 
@@ -155,6 +155,9 @@
 | QQ 群 @ 里 @ 了别人，模型看到 `<@openid>` | 群聊内容会带成员 openid 占位 | 当前原样作为本机模型上下文，不写日志；如后续要脱敏，在 parser 里换昵称 |
 | QQ 图片下载失败/模型没有视觉 | 远程 URL 有签名时效，Gemma4 可能降级到纯文本 | 收到事件后立即下载最多 2 张；`ChatImageStore.importFile` 复用压缩/旋转；视觉不可用时只回文字或固定提示，不把图片硬塞给引擎 |
 | QQ 模型被聊天/Gmail 占用、会话被踢 | 全局只有一个 `LocalLlm`；QQ 每轮临时建 Conversation | QQ 用 `generateWithHistory`（gate 内临时会话、完成即关）；聊天页空闲会话会被关闭，下一轮由 M6 `ChatSessionNotActiveException` 重试重建；`LlmBusyException` 限时退避 |
+| QQ 机器人说自己是 Gemma / Google / 不是 DeepSeek | Gemma4 对 system prompt 的身份约束不牢；QQ 提示又较长 | QQ 身份常量 `QqPrompt.IDENTITY_NAME`（当前 DeepSeek），system/当前 prompt 双重提醒；`QqIdentityGuard` 只对“你是谁/介绍自己”类问题兜底改写，别扩大到正常技术问答；M6 聊天页仍是 LocalAgent，两个身份不要搞混 |
+| QQ 私聊/群聊追问时没有上下文 | QQ 每轮新建 Conversation，历史只靠 `initialMessages` 回放，Gemma4 真机上不稳定 | QQ 用 `QqTranscript` 把 `ChatContextPlanner` 裁剪后的历史显式拼进当前 prompt，`generateWithHistory(history = emptyList())`；历史图片只留 `[image omitted]`，当前图片仍送入视觉；不要退回只传 initialMessages |
+| QQ 切后台/息屏后断线，状态显示 EOFException / Software caused connection abort | Android Doze/OEM 会切 FGS 的网络，光有前台服务不够 | 关闭电池优化（`REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` 按钮）+ 允许自启动/省电无限制；服务级唤醒锁；网络回调/亮屏 nudge；QQ 页重新连接；真机复核 `adb logcat -s QqBot QqBotService QqGateway`。App 无法绕过系统的 Doze 限制 |
 | QQ 前台服务没通知/被系统杀 | Android 13+ 要运行时通知权限；K70 Pro 等 ROM 会清后台 | 开启开关时请求 `POST_NOTIFICATIONS`；QQ 页提示电池优化白名单/自启动；断线持续指数退避；开机接收器+START_STICKY；真机观察 |
 | QQ 服务停止后模型还占内存 | 停止服务只停 QQ，不释放全局 `LocalLlm`（否则会打断聊天页） | 需要释放在模型探针页手动 Release；QQ 页展示模型状态；不要为了省内存去释放全局引擎 |
 
@@ -179,7 +182,7 @@ GRADLE_USER_HOME="$PWD/.gradle-home" ANDROID_USER_HOME="$PWD/.android-home" \
 **验证门槛**：
 
 - 任何改动至少要让 `:app:assembleDebug` 通过，再声称完成。
-- QQ 相关改动同时跑 `:app:testDebugUnitTest`（当前 208 个 JVM 单测）和 `:app:lintDebug`；AppSecret 保存、连接、群 @/单聊、图片、限频、锁屏常驻、通知和重启恢复都必须真机验证（见 `docs/m7-qq-bot-handoff.md`）。
+- QQ 相关改动同时跑 `:app:testDebugUnitTest`（当前 215 个 JVM 单测）和 `:app:lintDebug`；AppSecret 保存、连接、群 @/单聊、图片、限频、身份、多轮、锁屏常驻、通知和重启恢复都必须真机验证（见 `docs/m7-qq-bot-handoff.md`）。lint 会 warn `BatteryLife`/`WakelockTimeout`：前者是侧载自用 App 主动申请电池豁免（非 Play 上架），后者是常驻连接故意不带超时，均需保留并在复测时确认。
 - 涉及推理、权限、短信收发、OAuth 的改动，**必须**由人类在真机验证后才算完成；Agent 不要凭编译通过就说「已修复」。
 - 涉及 UI 的改动，改完在回复里说明「需要真机看一眼」并列出看什么。
 
@@ -276,7 +279,8 @@ git push origin main --tags
 | Gmail 库 | AppAuth 0.11.1；token Keystore AES-GCM；当前 DB v9 |
 | QQ 接入 | 官方 QQ Bot WebSocket + REST；`https://api.bot.qq.com`；`POST /app/getAppAccessToken`；intents `GROUP_AND_C2C_EVENT (1<<25)`；OkHttp 5.5.1；AppID 默认 `1906859639`；FGS `remoteMessaging` |
 | QQ 表 | `qq_conversations` / `qq_messages`（DB v9）；`external_id = scene:msg_id` 唯一；图片在 `chat_images` |
-| QQ 服务 | `QqBotService` 常驻前台；`QqBotRuntime` 单 worker；按群/单聊入站限频（默认 6/min）；`LocalLlm.generateWithHistory` 输出上限 512 |
+| QQ 服务 | `QqBotService` 常驻前台（服务级唤醒锁、电池优化/应用信息入口、重新连接）；`QqBotRuntime` 单 worker；按群/单聊入站限频（默认 6/min）；QQ 历史用 `QqTranscript` 注入当前 prompt；`LocalLlm.generateWithHistory` 输出上限 512 |
+| QQ 身份 | QQ 机器人自称 `DeepSeek`（`QqPrompt.IDENTITY_NAME`，`QqIdentityGuard` 兜底）；M6 本地聊天页仍自称 LocalAgent |
 
 **模型清单**
 

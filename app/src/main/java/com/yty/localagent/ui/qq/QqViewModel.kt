@@ -224,6 +224,11 @@ class QqViewModel(application: Application) : AndroidViewModel(application) {
         _ui.update { it.copy(limitPerMinute = next) }
     }
 
+    fun reconnect() {
+        if (!_ui.value.enabled) return
+        QqBotService.reconnect(app)
+    }
+
     fun clearHistory() {
         val state = _ui.value
         if (state.enabled || state.status.running || state.clearing) return

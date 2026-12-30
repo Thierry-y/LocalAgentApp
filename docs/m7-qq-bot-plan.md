@@ -1,6 +1,6 @@
 # M7：QQ 机器人（群 @ / 单聊）
 
-> 状态：代码完成，构建/单测/lint 通过（2026-12-30），等待真机验收。设计决策来自用户在 2026-12-30 的确认。
+> 状态：代码完成；2026-12-30 真机反馈（身份/多轮/后台断线）已修复，构建/单测/lint 通过，等待复测。设计决策来自用户在 2026-12-30 的确认。
 > 开工锚点：`pre-m7`（`da4c603`）。方向变更必须先改本计划，再改代码。
 
 ## 0. 目标与用户确认的决策
@@ -183,8 +183,8 @@ QqGatewayClient ──► QqInboundEvent ──► QqBotRuntime intake ──►
 - `QqBotService`：`ServiceCompat.startForeground` + `FOREGROUND_SERVICE_TYPE_REMOTE_MESSAGING`；低优先级常驻通知（不显示消息内容）；`START_STICKY`，进程重建后按持久化开关决定是否继续。
 - 启动：用户打开开关时（App 前台）立即启动；App 启动时若开关仍为开则自动拉起；`BOOT_COMPLETED` 接收器在开关为开时尝试开机拉起（受 ROM 自启动限制）。
 - 权限：`INTERNET`（已有）、`FOREGROUND_SERVICE`、`FOREGROUND_SERVICE_REMOTE_MESSAGING`、`POST_NOTIFICATIONS`、`WAKE_LOCK`、`RECEIVE_BOOT_COMPLETED`。移除 manifest 里对前四者中不再移除的 `tools:node=remove`；`ACCESS_NETWORK_STATE` 继续移除。
-- 仅在**生成/发送一轮**时持有带超时的 PARTIAL_WAKE_LOCK（避免锁泄漏；不永久持有）；通知权限在开启开关时请求，拒绝仍可运行但需提示。
-- 不新增电池优化请求权限；QQ 页给出「关闭电池优化/允许自启动，长期运行建议插电」提示。
+- 服务运行期间持有一个 PARTIAL_WAKE_LOCK（防息屏后 CPU/网络休眠导致断线），生成时另有带超时的 turn lock；停止服务即释放。通知权限在开启开关时请求，拒绝仍可运行但需提示。
+- 增加 `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`，QQ 页检查并让用户关闭电池优化；增加 `ACCESS_NETWORK_STATE`，网络恢复时立刻打断重连退避。仍建议插电并允许自启动。
 - 通知渠道：「QQ bot」，importance low；点击打开 App；通知内容只含连接/错误状态。
 
 ## 9. 界面
@@ -245,7 +245,7 @@ GRADLE_USER_HOME="$PWD/.gradle-home" ANDROID_USER_HOME="$PWD/.android-home" \
   ./gradlew :app:assembleDebug :app:testDebugUnitTest :app:lintDebug --no-daemon
 ```
 
-真机（用户）必验：AppSecret 保存后连接成功、群里 @ 文字回复、图片回复、单聊、限频丢弃、锁屏/切后台持续回复、通知/停止、重开 App 自动恢复、清除历史、不调用短信/Gmail。编译通过不等于端到端完成。详细步骤见 `docs/m7-qq-bot-handoff.md`。
+真机（用户）必验：AppSecret 保存后连接成功、群里 @ 文字回复、图片回复、单聊、限频丢弃、锁屏/切后台持续回复、通知/停止、重开 App 自动恢复、清除历史、不调用短信/Gmail；并确认身份回答、私聊/群聊多轮、关闭电池优化后的息屏常驻。编译通过不等于端到端完成。详细步骤见 `docs/m7-qq-bot-handoff.md`。
 
 ## 13. 实现落点（2026-12-30）
 
@@ -253,9 +253,23 @@ GRADLE_USER_HOME="$PWD/.gradle-home" ANDROID_USER_HOME="$PWD/.android-home" \
 - **QQ 数据**：`data/qq/QqSettingsStore`（非密设置）、`QqCredentialStore`（AppSecret/Keystore，alias `localagent.qq.bot.secret`）、`QqRepository`；`data/db/QqEntities.kt` / `QqDao.kt` / `AppDatabase` v9（`MIGRATION_8_9`，schema `9.json`）。
 - **QQ 协议**：`data/qq/QqApi`（token/gateway/群/单聊文本/图片下载）、`QqAccessTokenProvider`、`QqGatewayParser`、`QqInboundEventParser`、`QqGatewayClient`（OkHttp 5.5.1 WebSocket；Hello/Identify/心跳/Resume/重连；4013/4014 与 4004 分类）。
 - **调度**：`data/qq/QqBotRuntime`（入站 LRU+限频、单 worker、去重、图片下载/压缩、模型加载/忙重试、历史规划、分片发送、状态；日志不打印内容）；`domain/qq/QqReplyLimiter`、`QqMessageSplitter`（UTF-8 1800 字节 / 最多 3 片）、`QqTextSanitizer`、`QqPrompt`。
-- **服务**：`service/QqBotService`（`remoteMessaging` 前台服务、低优先级通知、START_STICKY、生命周期/状态）、`service/QqBootReceiver`（BOOT_COMPLETED 按开关恢复）；`MainActivity` 启动时按开关恢复；只在生成/发送路径拿带超时的 PARTIAL_WAKE_LOCK。
+- **服务**：`service/QqBotService`（`remoteMessaging` 前台服务、低优先级通知、START_STICKY、生命周期/状态、服务级唤醒锁、屏幕亮起时 nudge、重连按钮 action）、`service/QqBootReceiver`（BOOT_COMPLETED 按开关恢复）；`MainActivity` 启动时按开关恢复；`QqBotRuntime` 注册默认网络回调以在恢复时打断重连退避。
 - **界面**：`ui/qq/QqScreen` / `QqViewModel`（凭据、开关、限频、模型/视觉状态、连接状态/错误/计数、最近会话、清除历史、通知权限入口）；Inbox 顶部栏新增「QQ」入口；`values` 与 `values-zh` 同步。
 - **图片**：`ChatImageStore.importFile` 复用聊天页的 EXIF 旋转/缩放/JPEG 85 管线；QQ 附件只下载到 cache 后导入 `chat_images`。
 - **依赖/权限**：OkHttp 5.5.1；`POST_NOTIFICATIONS`、`FOREGROUND_SERVICE`、`FOREGROUND_SERVICE_REMOTE_MESSAGING`、`WAKE_LOCK`、`RECEIVE_BOOT_COMPLETED`；`FOREGROUND_SERVICE_DATA_SYNC` / `ACCESS_NETWORK_STATE` 仍移除；`allowBackup=false`。
 - **实现口径说明**：单聊 `C2C_MESSAGE_CREATE` 也接通（原需求包含私聊）；限频按群/单聊分别计数且在入站判定；QQ 侧固定提示目前为中文（属于机器人对话内容，不是 UI 文案）；停止服务不释放全局模型，需要释放在模型探针页手动 Release；AppSecret 保存后新值在下次取 token/网关重连时生效，若要立即生效可关闭再开启服务。
-- **验证**：`./gradlew :app:assembleDebug :app:testDebugUnitTest :app:lintDebug --no-daemon` 通过（208 个 JVM 单测，0 失败；lint 0 error）；真机端到端未执行。
+- **验证**：`./gradlew :app:assembleDebug :app:testDebugUnitTest :app:lintDebug --no-daemon` 通过（215 个 JVM 单测，0 失败；lint 0 error）；真机端到端未执行。
+
+## 14. 真机反馈修复（2026-12-30 第二轮）
+
+真机第一轮反馈三件事，均已改代码，等待复测：
+
+1. **身份**：模型回答“我是 Gemma 4 / Google DeepMind”。现在 QQ 身份改为 `QqPrompt.IDENTITY_NAME = "DeepSeek"`（按用户写的 “deep” 理解为 DeepSeek；只改 QQ 机器人，M6 聊天页仍是 LocalAgent）。system prompt 明确身份、当前轮 [QqTranscript] 末尾再次提醒；新增 `QqIdentityGuard`，当用户问“你是谁/介绍自己”而回复仍出现 Gemma/Google/OpenAI 等基础模型或没提到 DeepSeek 时，直接改写为固定身份回答。该兜底只作用于身份类问题，不影响正常技术问答。
+2. **多轮**：QQ 不再依赖 `initialMessages` 回放历史。`QqBotRuntime` 仍用 `ChatContextPlanner` 裁剪历史，但通过 `QqTranscript` 把历史（含群昵称前缀、角色）显式拼进当前 prompt，再传 `history = emptyList()`；这样即使模型/原生 Conversation 的 initialMessages 在 Gemma4 上不可靠，模型也能看到上下文。历史图片在记录中以 `[image omitted]` 占位，当前图片仍正常送入视觉；上下文为 transcript 额外预留 160 tokens。M6 聊天页的长期原生会话逻辑未改。
+3. **后台/息屏断连**：Android Doze/OEM 会切断 FGS 的网络（`EOFException` / `Software caused connection abort`），FGS 单独不够。已加：
+   - QQ 页检测电池优化状态，提供“关闭电池优化”直接请求和“应用信息”跳转；用户还需在 ROM 设置里允许自启动/省电策略无限制。
+   - 服务运行期间持有 `PARTIAL_WAKE_LOCK`（`localagent:qq:service`），生成时另有 turn lock；仅停止服务时释放（耗电增加，UI 已提示）。
+   - `ACCESS_NETWORK_STATE` + `ConnectivityManager` 默认网络回调，网络恢复立刻打断重连退避；屏幕亮起/解锁时也 nudge 一次。
+   - QQ 页“重新连接”按钮；日志 tag `QqBot` / `QqBotService` / `QqGateway`，只记状态/错误/重试间隔，不打印消息内容。
+
+复测重点：先点 QQ 页“关闭电池优化”和“应用信息”允许自启动/省电无限制，再锁屏 5 分钟以上；若仍断开，带 `adb logcat -s QqBot QqBotService QqGateway` 片段回报。设计上不可以在前台服务里绕过 Doze，电池优化豁免是官方唯一途径。

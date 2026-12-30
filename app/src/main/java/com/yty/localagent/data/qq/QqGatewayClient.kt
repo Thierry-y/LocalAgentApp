@@ -1,5 +1,6 @@
 package com.yty.localagent.data.qq
 
+import android.util.Log
 import com.google.gson.JsonArray
 import com.google.gson.JsonElement
 import com.google.gson.JsonNull
@@ -9,6 +10,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -60,6 +62,11 @@ class QqGatewayClient(
 
     private val stopped = AtomicBoolean(false)
     private val ready = AtomicBoolean(false)
+    private val retrySignal = Channel<Unit>(Channel.CONFLATED)
+
+    fun nudge() {
+        retrySignal.trySend(Unit)
+    }
 
     fun start() {
         if (job?.isActive == true) return
@@ -81,15 +88,17 @@ class QqGatewayClient(
                     }
                     val message = errorMessage(e)
                     listener.onDisconnected(message)
+                    Log.w(TAG, "connect attempt failed: $message")
                     if (isConfigurationError(e)) {
                         backoff = CONFIG_BACKOFF_MS
                     }
-                    delay(backoff)
+                    awaitBackoff(backoff)
                     backoff = nextBackoff(backoff)
                     continue
                 }
 
                 listener.onConnecting()
+                Log.i(TAG, "connecting")
                 val outcome = try {
                     runOnce(token, url)
                 } catch (e: kotlinx.coroutines.CancellationException) {
@@ -140,13 +149,16 @@ class QqGatewayClient(
                 }
                 listener.onDisconnected(message)
                 backoff = if (wasReady) INITIAL_BACKOFF_MS else nextBackoff(backoff)
-                delay(forcedDelay ?: backoff)
+                val retryDelay = forcedDelay ?: backoff
+                Log.w(TAG, "disconnected: $message (retry in ${retryDelay}ms)")
+                awaitBackoff(retryDelay)
             }
         }
     }
 
     fun stop() {
         if (!stopped.compareAndSet(false, true)) return
+        Log.i(TAG, "stopping")
         heartbeatJob?.cancel()
         heartbeatJob = null
         current?.close(1000, "stopped")
@@ -275,6 +287,7 @@ class QqGatewayClient(
 
     private fun markReady(socket: WebSocket) {
         ready.set(true)
+        Log.i(TAG, "connected")
         lastAckAt = System.currentTimeMillis()
         heartbeatJob?.cancel()
         heartbeatJob = scope.launch {
@@ -355,6 +368,14 @@ class QqGatewayClient(
     private fun nextBackoff(current: Long): Long =
         (current * 2).coerceAtMost(MAX_BACKOFF_MS)
 
+    /**
+     * 等待重连退避；网络恢复（ConnectivityManager 回调）时用 nudge 立即打断等待。
+     * 不取消/重建 job，避免新旧 socket 回调交叉。
+     */
+    private suspend fun awaitBackoff(ms: Long) {
+        withTimeoutOrNull(ms) { retrySignal.receive() }
+    }
+
     private data class QqConnectionClose(
         val code: Int? = null,
         val reason: String? = null,
@@ -362,6 +383,7 @@ class QqGatewayClient(
     )
 
     private companion object {
+        const val TAG = "QqGateway"
         const val HANDSHAKE_TIMEOUT_MS = 30_000L
         const val INITIAL_BACKOFF_MS = 1_000L
         const val MAX_BACKOFF_MS = 30_000L
