@@ -1,6 +1,6 @@
 # M7：QQ 机器人（群 @ / 单聊）
 
-> 状态：代码完成；2026-12-30 真机反馈（身份/多轮/后台断线）已修复，构建/单测/lint 通过，等待复测。设计决策来自用户在 2026-12-30 的确认。
+> 状态：代码完成；2026-12-30 真机反馈（身份/多轮/后台断线）与 2026-12-31 反馈（群聊复述、每条自称、Markdown 符号）已修复，构建/单测/lint 通过，等待复测。人设名最终确认只用 `LocalAgent`。
 > 开工锚点：`pre-m7`（`da4c603`）。方向变更必须先改本计划，再改代码。
 
 ## 0. 目标与用户确认的决策
@@ -258,13 +258,13 @@ GRADLE_USER_HOME="$PWD/.gradle-home" ANDROID_USER_HOME="$PWD/.android-home" \
 - **图片**：`ChatImageStore.importFile` 复用聊天页的 EXIF 旋转/缩放/JPEG 85 管线；QQ 附件只下载到 cache 后导入 `chat_images`。
 - **依赖/权限**：OkHttp 5.5.1；`POST_NOTIFICATIONS`、`FOREGROUND_SERVICE`、`FOREGROUND_SERVICE_REMOTE_MESSAGING`、`WAKE_LOCK`、`RECEIVE_BOOT_COMPLETED`；`FOREGROUND_SERVICE_DATA_SYNC` / `ACCESS_NETWORK_STATE` 仍移除；`allowBackup=false`。
 - **实现口径说明**：单聊 `C2C_MESSAGE_CREATE` 也接通（原需求包含私聊）；限频按群/单聊分别计数且在入站判定；QQ 侧固定提示目前为中文（属于机器人对话内容，不是 UI 文案）；停止服务不释放全局模型，需要释放在模型探针页手动 Release；AppSecret 保存后新值在下次取 token/网关重连时生效，若要立即生效可关闭再开启服务。
-- **验证**：`./gradlew :app:assembleDebug :app:testDebugUnitTest :app:lintDebug --no-daemon` 通过（215 个 JVM 单测，0 失败；lint 0 error）；真机端到端未执行。
+- **验证**：`./gradlew :app:assembleDebug :app:testDebugUnitTest :app:lintDebug --no-daemon` 通过（221 个 JVM 单测，0 失败；lint 0 error）；真机端到端未执行。
 
 ## 14. 真机反馈修复（2026-12-30 第二轮）
 
 真机第一轮反馈三件事，均已改代码，等待复测：
 
-1. **身份**：模型回答“我是 Gemma 4 / Google DeepMind”。现在 QQ 身份改为 `QqPrompt.IDENTITY_NAME = "DeepSeek"`（按用户写的 “deep” 理解为 DeepSeek；只改 QQ 机器人，M6 聊天页仍是 LocalAgent）。system prompt 明确身份、当前轮 [QqTranscript] 末尾再次提醒；新增 `QqIdentityGuard`，当用户问“你是谁/介绍自己”而回复仍出现 Gemma/Google/OpenAI 等基础模型或没提到 DeepSeek 时，直接改写为固定身份回答。该兜底只作用于身份类问题，不影响正常技术问答。
+1. **身份**：模型回答“我是 Gemma 4 / Google DeepMind”。第二轮曾把 QQ 身份设为 DeepSeek；**第三轮按用户确认改回 `LocalAgent`（见 §15）**。最终身份常量是 `QqPrompt.IDENTITY_NAME = "LocalAgent"`，QQ 和 M6 聊天页一致；system prompt 只在被问时说明身份，不在每轮 transcript 末尾重复；新增 `QqIdentityGuard`，当用户问“你是谁/介绍自己”而回复仍出现 Gemma/Google/OpenAI/DeepSeek 等模型或没提到 LocalAgent 时，直接改写为固定身份回答。该兜底只作用于身份类问题，不影响正常技术问答。
 2. **多轮**：QQ 不再依赖 `initialMessages` 回放历史。`QqBotRuntime` 仍用 `ChatContextPlanner` 裁剪历史，但通过 `QqTranscript` 把历史（含群昵称前缀、角色）显式拼进当前 prompt，再传 `history = emptyList()`；这样即使模型/原生 Conversation 的 initialMessages 在 Gemma4 上不可靠，模型也能看到上下文。历史图片在记录中以 `[image omitted]` 占位，当前图片仍正常送入视觉；上下文为 transcript 额外预留 160 tokens。M6 聊天页的长期原生会话逻辑未改。
 3. **后台/息屏断连**：Android Doze/OEM 会切断 FGS 的网络（`EOFException` / `Software caused connection abort`），FGS 单独不够。已加：
    - QQ 页检测电池优化状态，提供“关闭电池优化”直接请求和“应用信息”跳转；用户还需在 ROM 设置里允许自启动/省电策略无限制。
@@ -273,3 +273,13 @@ GRADLE_USER_HOME="$PWD/.gradle-home" ANDROID_USER_HOME="$PWD/.android-home" \
    - QQ 页“重新连接”按钮；日志 tag `QqBot` / `QqBotService` / `QqGateway`，只记状态/错误/重试间隔，不打印消息内容。
 
 复测重点：先点 QQ 页“关闭电池优化”和“应用信息”允许自启动/省电无限制，再锁屏 5 分钟以上；若仍断开，带 `adb logcat -s QqBot QqBotService QqGateway` 片段回报。设计上不可以在前台服务里绕过 Doze，电池优化豁免是官方唯一途径。
+
+## 15. 真机反馈修复（2026-12-31 第三轮：回复质量）
+
+用户确认人设名只用 **LocalAgent**（一个手机本地部署的 AI Agent），并反馈：群聊回复开头复述用户原话/@昵称；私聊每条先“我是 xxx”；回复里出现 `**` 等明显模型符号。改动：
+
+1. **身份**：`QqPrompt.IDENTITY_NAME = "LocalAgent"`；system prompt 改为“只有用户明确问你是谁/什么模型时才说明身份，平时不要重复自我介绍”，不再每轮注入身份提醒；`QqReplyCleaner` 在非身份类问题下删掉回复开头的“我是 LocalAgent / DeepSeek / Gemma / AI 助手”自我介绍。身份类问题仍由 `QqIdentityGuard` 兜底。
+2. **群聊复述**：不再给**当前**群消息拼 `昵称：` 前缀（历史/DB 仍保留 sender，用于多人上下文）；`QqTranscript`/system prompt 明确“不要复述、不要以 @昵称/昵称：/用户：开头”；`QqReplyCleaner` 去掉开头 @、昵称前缀、角色标签以及与用户原文完全相同的开头（短消息不处理，避免误删“你好”）。
+3. **Markdown/星号**：system prompt 明确禁用星号、井号、反引号、引用号等格式符号；`QqReplyCleaner` 发送前去掉 `**/__` 强调、`*` 斜体、标题 `#`、引用 `>`、代码围栏/反引号及残留的单个 `*`。清洗只作用于 QQ，M6 聊天页的 Markdown 渲染不受影响。
+
+复测：群里 @ 一条长问题，回复不应以 `@昵称 昵称：<用户原话>` 开头、不应带 `**`；私聊连续问两次普通问题，不应每条先“我是 LocalAgent”；问“你是谁/介绍自己”时才应回答 LocalAgent。构建/单测/lint 通过（221 个 JVM 单测，0 失败）。

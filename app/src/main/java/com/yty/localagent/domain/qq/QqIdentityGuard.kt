@@ -11,22 +11,24 @@ object QqIdentityGuard {
     )
     private val otherModelPattern = Regex(
         "(?i)(gemma|google|deepmind|gemini|openai|chatgpt|gpt-|claude|llama|qwen|" +
-            "通义|千问|文心|meta\\s*ai)",
+            "deepseek|通义|千问|文心|meta\\s*ai)",
     )
+
+    fun isIdentityQuestion(text: String): Boolean = identityQuestion.containsMatchIn(text)
 
     fun maybeRewrite(
         userText: String,
         reply: String,
         identityName: String = QqPrompt.IDENTITY_NAME,
     ): String {
-        if (!identityQuestion.containsMatchIn(userText)) return reply
+        if (!isIdentityQuestion(userText)) return reply
         val leaked = otherModelPattern.containsMatchIn(reply) ||
             !reply.contains(identityName, ignoreCase = true)
         if (!leaked) return reply
         return if (containsCjk(userText)) {
-            "我是 $identityName，一个运行在手机本地的 AI 助手。"
+            "我是 $identityName，一个在手机上本地部署的 AI Agent。"
         } else {
-            "I'm $identityName, an AI assistant running locally on this phone."
+            "I'm $identityName, an AI agent running locally on this phone."
         }
     }
 

@@ -9,8 +9,10 @@ class QqPromptTest {
     @Test
     fun groupPromptExplainsSharedMultiUserContext() {
         val prompt = QqPrompt.system(QqScene.GROUP, trimmed = false)
-        assertTrue(prompt.contains("DeepSeek"))
-        assertTrue(prompt.contains("不要谈论或暗示底层模型"))
+        assertTrue(prompt.contains("LocalAgent"))
+        assertTrue(prompt.contains("不要复述用户原话"))
+        assertTrue(prompt.contains("不要自称或暗示"))
+        assertTrue(prompt.contains("不要使用 Markdown"))
         assertTrue(prompt.contains("群聊"))
         assertTrue(prompt.contains("昵称"))
         assertTrue(prompt.contains("[image]"))

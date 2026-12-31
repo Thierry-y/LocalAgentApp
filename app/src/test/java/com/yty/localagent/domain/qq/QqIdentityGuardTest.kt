@@ -12,12 +12,12 @@ class QqIdentityGuardTest {
             reply = "我是 Gemma 4，一个由 Google DeepMind 开发的开放权重大语言模型。",
         )
 
-        assertEquals("我是 DeepSeek，一个运行在手机本地的 AI 助手。", rewritten)
+        assertEquals("我是 LocalAgent，一个在手机上本地部署的 AI Agent。", rewritten)
     }
 
     @Test
     fun keepsCorrectIdentity() {
-        val reply = "我是 DeepSeek，一个运行在手机本地的 AI 助手。"
+        val reply = "我是 LocalAgent，一个在手机上本地部署的 AI Agent。"
         assertEquals(reply, QqIdentityGuard.maybeRewrite("你是谁", reply))
     }
 
@@ -33,7 +33,7 @@ class QqIdentityGuardTest {
     @Test
     fun usesEnglishFixedAnswerForEnglishQuestion() {
         assertEquals(
-            "I'm DeepSeek, an AI assistant running locally on this phone.",
+            "I'm LocalAgent, an AI agent running locally on this phone.",
             QqIdentityGuard.maybeRewrite(
                 userText = "what model are you?",
                 reply = "I'm Gemma 4 from Google DeepMind.",
@@ -44,8 +44,16 @@ class QqIdentityGuardTest {
     @Test
     fun rewritesWhenIdentityIsMissingFromAnswer() {
         assertEquals(
-            "我是 DeepSeek，一个运行在手机本地的 AI 助手。",
+            "我是 LocalAgent，一个在手机上本地部署的 AI Agent。",
             QqIdentityGuard.maybeRewrite("你是谁", "我是一个 AI 助手。"),
+        )
+    }
+
+    @Test
+    fun rewritesDeepSeekLeak() {
+        assertEquals(
+            "我是 LocalAgent，一个在手机上本地部署的 AI Agent。",
+            QqIdentityGuard.maybeRewrite("你是谁", "我是 DeepSeek，一个 AI 助手。"),
         )
     }
 }

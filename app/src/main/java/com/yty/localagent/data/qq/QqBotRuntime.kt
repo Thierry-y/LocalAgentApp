@@ -23,6 +23,7 @@ import com.yty.localagent.domain.qq.QqHistoryMessage
 import com.yty.localagent.domain.qq.QqIdentityGuard
 import com.yty.localagent.domain.qq.QqMessageSplitter
 import com.yty.localagent.domain.qq.QqPrompt
+import com.yty.localagent.domain.qq.QqReplyCleaner
 import com.yty.localagent.domain.qq.QqReplyLimiter
 import com.yty.localagent.domain.qq.QqScene
 import com.yty.localagent.domain.qq.QqTextSanitizer
@@ -385,11 +386,6 @@ class QqBotRuntime(
                 else -> failedImages + extraImages
             }
             val imageNote = if (omittedImages > 0) "\n[image omitted]" else ""
-            val prefix = if (event.scene == QqScene.GROUP) {
-                event.senderNickname?.takeIf { it.isNotBlank() }?.let { "$it：" }.orEmpty()
-            } else {
-                ""
-            }
             val baseText = if (noContent) {
                 if (event.scene == QqScene.GROUP) {
                     "用户只@了你，没有说具体内容，请简短回应。"
@@ -399,7 +395,7 @@ class QqBotRuntime(
             } else {
                 storedText
             }
-            val modelText = prefix + baseText + imageNote
+            val modelText = baseText + imageNote
             val systemOverhead = qqSystemOverhead(event.scene)
             val inputTokens = ChatContextPlanner.estimateTokens(modelText) +
                 ChatContextPlanner.MESSAGE_OVERHEAD_TOKENS +
@@ -432,7 +428,6 @@ class QqBotRuntime(
             val fullPrompt = QqTranscript.build(
                 entries = plan.entries,
                 currentText = modelText,
-                identityName = QqPrompt.IDENTITY_NAME,
             )
             val reply = generateReply(
                 systemPrompt = systemPrompt,
@@ -529,7 +524,12 @@ class QqBotRuntime(
         event: QqInboundEvent,
         replyText: String,
     ) {
-        val sanitized = QqTextSanitizer.sanitize(replyText).trim()
+        val cleaned = QqReplyCleaner.clean(
+            reply = replyText,
+            userText = event.text,
+            senderNickname = event.senderNickname,
+        )
+        val sanitized = QqTextSanitizer.sanitize(cleaned).trim()
         val chunks = QqMessageSplitter.split(sanitized)
         if (chunks.isEmpty()) {
             statusStore.update { it.copy(lastSkip = QqSkipReason.EMPTY_REPLY) }
