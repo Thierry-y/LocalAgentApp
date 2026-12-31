@@ -10,6 +10,14 @@ object QqPrompt {
     const val DEFAULT_PERSONA = "你是 $IDENTITY_NAME，一个完全运行在 Android 手机本地的 AI Agent。"
     const val MAX_PERSONA_CHARS = 1000
 
+    /** 从自定义人设里推导出的身份，用于模型自称 Gemma 等基础模型时的兜底改写。 */
+    data class QqPersonaIdentity(val name: String, val answer: String)
+
+    private val identitySentence = Regex(
+        """(?im)(?:^|[。！？!?.\n，,：:])\s*(?:从现在(?:开始|起)[，,]?\s*)?((?:你现在的角色是|你现在的身份是|你的角色是|你的身份是|你的设定是|你现在是|你现在扮演|你将扮演|你将要扮演|你扮演|你是|你叫|你的名字是|你的名字叫|you are|you're|your name is))\s*([^。！？!?.\n]{1,160})""",
+    )
+    private val nameSeparator = Regex("""[，,。.!！？?、；;\n]""")
+
     /** 空值回到默认 LocalAgent；超长人设截断，避免把上下文全部吃光。 */
     fun normalizedPersona(value: String?): String {
         val trimmed = value?.trim().orEmpty()
@@ -17,6 +25,48 @@ object QqPrompt {
     }
 
     fun isDefaultPersona(value: String?): Boolean = normalizedPersona(value) == DEFAULT_PERSONA
+
+    /**
+     * 从自定义人设的第一句身份声明（“你是 X，……”“你叫 X，……”等）推导：
+     * - name：把回复里是否仍出现这个身份（如“小美”）当作判断依据；
+     * - answer：模型跑偏时直接改写成第一人称身份回答（如“我是小美，……”）。
+     * 推导不出来时返回 null，此时不强行改写，避免把人设改坏。
+     */
+    fun customIdentity(persona: String?): QqPersonaIdentity? {
+        val text = normalizedPersona(persona)
+        if (text == DEFAULT_PERSONA) return null
+        val match = identitySentence.find(text) ?: return null
+        val prefix = match.groupValues[1]
+        val body = match.groupValues[2].trim()
+        if (body.isEmpty()) return null
+        val firstPerson = when (prefix.lowercase()) {
+            "你现在的角色是" -> "我现在的角色是"
+            "你现在的身份是" -> "我现在的身份是"
+            "你的角色是" -> "我的角色是"
+            "你的身份是" -> "我的身份是"
+            "你的设定是" -> "我的设定是"
+            "你现在是" -> "我现在是"
+            "你现在扮演" -> "我现在扮演"
+            "你将扮演" -> "我将扮演"
+            "你将要扮演" -> "我将要扮演"
+            "你扮演" -> "我扮演"
+            "你是" -> "我是"
+            "你叫" -> "我叫"
+            "你的名字是" -> "我的名字是"
+            "你的名字叫" -> "我的名字叫"
+            "you are" -> "I am "
+            "you're" -> "I'm "
+            "your name is" -> "My name is "
+            else -> return null
+        }
+        val name = body.split(nameSeparator, limit = 2).firstOrNull()?.trim().orEmpty()
+        if (name.isEmpty()) return null
+        val cjk = prefix.any { it.code in 0x4E00..0x9FFF || it.code in 0x3400..0x4DBF }
+        return QqPersonaIdentity(
+            name = name,
+            answer = firstPerson + body + if (cjk) "。" else ".",
+        )
+    }
 
     fun system(
         scene: QqScene,

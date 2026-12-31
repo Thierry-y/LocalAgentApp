@@ -323,6 +323,7 @@ class QqBotRuntime(
         var conversationId: Long? = null
         val persona = settings.persona()
         val customPersona = !QqPrompt.isDefaultPersona(persona)
+        val customIdentity = if (customPersona) QqPrompt.customIdentity(persona) else null
         try {
             ensureModelForTurn()
             val conversation = repository.findOrCreateConversation(
@@ -449,7 +450,8 @@ class QqBotRuntime(
             val finalReplyText = QqIdentityGuard.maybeRewrite(
                 userText = rawText,
                 reply = replyText,
-                identityName = if (customPersona) null else QqPrompt.IDENTITY_NAME,
+                identityName = if (customPersona) customIdentity?.name else QqPrompt.IDENTITY_NAME,
+                fallbackAnswer = if (customPersona) customIdentity?.answer else null,
             )
             deliverReply(conversation.id, event, finalReplyText)
         } catch (e: CancellationException) {

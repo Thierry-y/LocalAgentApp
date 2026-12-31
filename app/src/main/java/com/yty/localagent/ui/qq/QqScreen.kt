@@ -320,6 +320,15 @@ private fun PersonaCard(
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        if (!QqPrompt.isDefaultPersona(state.personaInput) &&
+            QqPrompt.customIdentity(state.personaInput) == null
+        ) {
+            Text(
+                text = stringResource(R.string.qq_persona_identity_warning),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+            )
+        }
         Text(
             text = stringResource(
                 R.string.qq_persona_count,

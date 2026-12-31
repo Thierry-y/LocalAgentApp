@@ -65,4 +65,46 @@ class QqIdentityGuardTest {
             QqIdentityGuard.maybeRewrite("你是谁", reply, identityName = null),
         )
     }
+
+    @Test
+    fun rewritesCustomPersonaLeakToDerivedIdentity() {
+        val answer = "我是小美，一个爱吐槽但靠谱的助手。"
+        assertEquals(
+            answer,
+            QqIdentityGuard.maybeRewrite(
+                userText = "你是谁",
+                reply = "我是 Gemma 4，一个由 Google DeepMind 开发的大型语言模型。",
+                identityName = "小美",
+                fallbackAnswer = answer,
+            ),
+        )
+    }
+
+    @Test
+    fun rewritesCustomPersonaIfModelFallsBackToLocalAgent() {
+        val answer = "我是小美，一个爱吐槽但靠谱的助手。"
+        assertEquals(
+            answer,
+            QqIdentityGuard.maybeRewrite(
+                userText = "你是谁",
+                reply = "我是 LocalAgent，一个在手机上本地部署的 AI Agent。",
+                identityName = "小美",
+                fallbackAnswer = answer,
+            ),
+        )
+    }
+
+    @Test
+    fun keepsCustomIdentityAnswer() {
+        val answer = "我是小美，一个爱吐槽但靠谱的助手。"
+        assertEquals(
+            answer,
+            QqIdentityGuard.maybeRewrite(
+                userText = "你是谁",
+                reply = answer,
+                identityName = "小美",
+                fallbackAnswer = answer,
+            ),
+        )
+    }
 }

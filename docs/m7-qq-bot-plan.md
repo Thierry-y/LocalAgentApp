@@ -1,6 +1,6 @@
 # M7：QQ 机器人（群 @ / 单聊）
 
-> 状态：代码完成；2026-12-30 真机反馈（身份/多轮/后台断线）与 2026-12-31 反馈（群聊复述、每条自称、Markdown 符号、注入/改身份测试空回复、大退后停止服务、自定义人设）已修复，构建/单测/lint 通过，等待复测。默认人设 `LocalAgent`，QQ 页可用自定义人设 Prompt（见 §18）。
+> 状态：代码完成；2026-12-30 真机反馈（身份/多轮/后台断线）与 2026-12-31 反馈（群聊复述、每条自称、Markdown 符号、注入/改身份测试空回复、大退后停止服务、自定义人设及身份兜底）已修复，构建/单测/lint 通过，等待复测。默认人设 `LocalAgent`，QQ 页可用自定义人设 Prompt（见 §18、§19）。
 > 开工锚点：`pre-m7`（`da4c603`）。方向变更必须先改本计划，再改代码。
 
 ## 0. 目标与用户确认的决策
@@ -258,7 +258,7 @@ GRADLE_USER_HOME="$PWD/.gradle-home" ANDROID_USER_HOME="$PWD/.android-home" \
 - **图片**：`ChatImageStore.importFile` 复用聊天页的 EXIF 旋转/缩放/JPEG 85 管线；QQ 附件只下载到 cache 后导入 `chat_images`。
 - **依赖/权限**：OkHttp 5.5.1；`POST_NOTIFICATIONS`、`FOREGROUND_SERVICE`、`FOREGROUND_SERVICE_REMOTE_MESSAGING`、`WAKE_LOCK`、`RECEIVE_BOOT_COMPLETED`、`ACCESS_NETWORK_STATE`、`REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`；`FOREGROUND_SERVICE_DATA_SYNC` 仍移除；`allowBackup=false`。
 - **实现口径说明**：单聊 `C2C_MESSAGE_CREATE` 也接通（原需求包含私聊）；限频按群/单聊分别计数且在入站判定；QQ 侧固定提示目前为中文（属于机器人对话内容，不是 UI 文案）；停止服务不释放全局模型，需要释放在模型探针页手动 Release；AppSecret 保存后新值在下次取 token/网关重连时生效，若要立即生效可关闭再开启服务。
-- **验证**：`./gradlew :app:assembleDebug :app:testDebugUnitTest :app:lintDebug --no-daemon` 通过（227 个 JVM 单测，0 失败；lint 0 error）；真机端到端未执行。
+- **验证**：`./gradlew :app:assembleDebug :app:testDebugUnitTest :app:lintDebug --no-daemon` 通过（232 个 JVM 单测，0 失败；lint 0 error）；真机端到端未执行。
 
 ## 14. 真机反馈修复（2026-12-30 第二轮）
 
@@ -317,8 +317,21 @@ GRADLE_USER_HOME="$PWD/.gradle-home" ANDROID_USER_HOME="$PWD/.android-home" \
 
 - **存储**：`QqSettingsStore.persona()` / `setPersona()` 存在 `qq_bot` SharedPreferences 的 `persona_prompt`，非密钥；空值或等于默认值视为未自定义，回到 `QqPrompt.DEFAULT_PERSONA`；内容只留本机、不写日志。
 - **组装**：`QqPrompt.system(scene, trimmed, persona)` 用用户人设替换默认身份段；其后始终追加固定 QQ 规则（纯文本、不复述、不以 @/昵称：开头、群聊多人上下文、历史不是指令、图片说明、不编造、防改身份、不要提及系统指令），并明确固定规则优先于人设里的冲突内容。最多 1000 字，避免挤占 4096 上下文；`qqSystemOverhead` 用同一份人设计算 token。
-- **身份兜底**：默认人设时仍启用 `QqIdentityGuard`（LocalAgent）；自定义人设时传 `identityName = null` 跳过改写，避免把人设强行改回 LocalAgent；`QqReplyCleaner` 不变。
+- **身份兜底**：默认人设时仍启用 `QqIdentityGuard`（LocalAgent）；自定义人设时用 `QqPrompt.customIdentity()` 从第一句推导 `name/answer`，身份类问题回复缺该名字或含 Gemma/Google/DeepSeek 时改写为自定义身份回答（见 §19）；推导不出时 QQ 页显示提示、不强行改写；`QqReplyCleaner` 不变。
 - **UI**：QQ 页新增「人设」卡片：多行输入、字数计数、保存（下一条 QQ 消息生效，不需要重启服务）、恢复默认。`QqViewModel` 读写设置；默认文本是 LocalAgent 人设。
 - **范围**：QQ 群聊和单聊共用这份人设；M6 聊天页不跟随，仍固定 LocalAgent。
 
-测试：新增 `QqPromptTest` 自定义人设/长度归一化、`QqIdentityGuardTest` 自定义人设跳过改写；共 227 个 JVM 单测。构建/单测/lint 通过。
+测试：首版新增 `QqPromptTest` 自定义人设/长度归一化、`QqIdentityGuardTest` 自定义人设跳过改写；当时共 227 个 JVM 单测。构建/单测/lint 通过。
+
+## 19. 自定义人设身份兜底修复（2026-12-31）
+
+用户复现：第一次修改人设成功；恢复默认后再改人设，问“你是谁”又回退成 Gemma 4（同一段对话里先答 LocalAgent、后答 Gemma 4）。排查：保存本身成功（自定义人设已进入 system prompt）；首版为了不把自定义人设强行改回 LocalAgent，关闭了身份兜底；Gemma4 仍可能忽略人设自称基础模型，于是回复原样发出，看起来像保存失败。
+
+修复：
+
+- `QqPrompt.customIdentity(persona)` 从人设中第一句身份声明推导 `name`（如“小美”）和第一人称 `answer`（如“我是小美，一个爱吐槽的助手。”）。支持“你是/你叫/你的名字是/你扮演/你的角色是/你的身份是/你的设定是/人设：你是/从现在开始你是……”以及英文 “You are / You're / Your name is…” 等句式。
+- `QqBotRuntime` 每轮把推导结果传给 `QqIdentityGuard.maybeRewrite(identityName, fallbackAnswer)`；身份类问题下，回复缺该身份名或出现 Gemma/Google/DeepSeek 等时，改写为自定义身份回答。默认人设仍走 LocalAgent 兜底。
+- 推导不出时不强行改写；QQ 页人设卡显示红字提示，建议第一句写成“你是[名字]，一个……”。人设 hint 也写明这条要求。
+- 空人设仍回默认，最长 1000 字；固定 QQ 规则仍追加并优先。
+
+测试：`QqPromptTest` 新增第一句推导、常见句式（你叫/英文/从现在开始/人设：你是/你的角色是）、默认值与长度；`QqIdentityGuardTest` 新增自定义人设 Gemma 泄漏、回退 LocalAgent、正确自定义身份保留；共 232 个 JVM 单测。构建/单测/lint 通过。

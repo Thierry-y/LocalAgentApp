@@ -2,6 +2,7 @@ package com.yty.localagent.domain.qq
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -53,5 +54,38 @@ class QqPromptTest {
         assertEquals(QqPrompt.MAX_PERSONA_CHARS, QqPrompt.normalizedPersona(long).length)
         assertTrue(QqPrompt.isDefaultPersona(QqPrompt.DEFAULT_PERSONA))
         assertFalse(QqPrompt.isDefaultPersona("你是小美。"))
+    }
+
+    @Test
+    fun customIdentityIsDerivedFromTheFirstIdentitySentence() {
+        val identity = QqPrompt.customIdentity("你是小美，一个爱吐槽但靠谱的助手。")
+        assertEquals("小美", identity?.name)
+        assertEquals("我是小美，一个爱吐槽但靠谱的助手。", identity?.answer)
+
+        assertNull(QqPrompt.customIdentity(QqPrompt.DEFAULT_PERSONA))
+        assertNull(QqPrompt.customIdentity("回复要简短，说话可爱。"))
+    }
+
+    @Test
+    fun customIdentitySupportsCommonPhrasings() {
+        val called = QqPrompt.customIdentity("你叫小蓝，是一只猫娘。")
+        assertEquals("小蓝", called?.name)
+        assertEquals("我叫小蓝，是一只猫娘。", called?.answer)
+
+        val english = QqPrompt.customIdentity("You are Mia, a sharp assistant.")
+        assertEquals("Mia", english?.name)
+        assertEquals("I am Mia, a sharp assistant.", english?.answer)
+
+        val now = QqPrompt.customIdentity("从现在开始，你是小美。")
+        assertEquals("小美", now?.name)
+        assertEquals("我是小美。", now?.answer)
+
+        val labelled = QqPrompt.customIdentity("人设：你是小美，一个助手。")
+        assertEquals("小美", labelled?.name)
+        assertEquals("我是小美，一个助手。", labelled?.answer)
+
+        val role = QqPrompt.customIdentity("你的角色是小美，一个爱吐槽的助手。")
+        assertEquals("小美", role?.name)
+        assertEquals("我的角色是小美，一个爱吐槽的助手。", role?.answer)
     }
 }

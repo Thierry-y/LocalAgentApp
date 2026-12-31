@@ -1,6 +1,6 @@
 # LocalAgent 实现计划：LiteRT-LM 本地「邮件/短信摘要 + 自动回复」助理
 
-> 状态：M0–M3 已完成；M4 Gmail 真机主要流程已跑通（登录/收件箱/回复生成），M5 邮件回复 Agent 代码完成，等待真机验证（见 `docs/m5-email-agent-plan.md` / `docs/m5-email-agent-handoff.md`）。M6 新增「多模态对话页」，代码完成、构建/单测/lint 通过，等待真机验收（见 `docs/m6-chat-plan.md` / `docs/m6-chat-handoff.md`）。M7 新增「QQ 机器人」（手机前台服务 + 官方 WebSocket + Gemma4 图片输入），代码完成、构建/单测/lint 通过；已按多轮真机反馈修复身份/多轮/后台断线/回复格式/注入测试空回复/大退停止服务，并支持自定义人设（默认 LocalAgent），等待复测（见 `docs/m7-qq-bot-plan.md` / `docs/m7-qq-bot-handoff.md`）。
+> 状态：M0–M3 已完成；M4 Gmail 真机主要流程已跑通（登录/收件箱/回复生成），M5 邮件回复 Agent 代码完成，等待真机验证（见 `docs/m5-email-agent-plan.md` / `docs/m5-email-agent-handoff.md`）。M6 新增「多模态对话页」，代码完成、构建/单测/lint 通过，等待真机验收（见 `docs/m6-chat-plan.md` / `docs/m6-chat-handoff.md`）。M7 新增「QQ 机器人」（手机前台服务 + 官方 WebSocket + Gemma4 图片输入），代码完成、构建/单测/lint 通过；已按多轮真机反馈修复身份/多轮/后台断线/回复格式/注入测试空回复/大退停止服务，并支持自定义人设及身份兜底（默认 LocalAgent），等待复测（见 `docs/m7-qq-bot-plan.md` / `docs/m7-qq-bot-handoff.md`）。
 > 目标平台：Android，纯端侧推理（LiteRT-LM），不依赖云端 LLM
 > 相关文档：[LiteRT-LM Overview](https://developers.google.com/edge/litert-lm/overview) · [Android Kotlin 指南](https://developers.google.com/edge/litert-lm/android) · [litert-community 模型](https://huggingface.co/litert-community)
 
@@ -8,7 +8,7 @@
 
 ## 0. 进度快照（2026-12-27，接手先看这里）
 
-**当前状态：M0–M3 已完成；M4 Gmail 已实现，真机登录、收件箱、回复生成/指令改稿已跑通；M5 邮件回复 Agent 模式已实现并通过构建/单测/lint，等待真机验证；M6 多模态对话页代码完成、构建/单测/lint 通过，等待真机验收；M7 QQ 机器人代码完成、构建/单测/lint 通过，已按多轮真机反馈修复身份/多轮/后台断线/回复格式/注入测试空回复/大退停止服务，并支持自定义人设（默认 LocalAgent），等待复测。** 当前真机模型已换到 2026-12-14 版 `gemma-4-E4B-it.litertlm`，Model probe 显示工具调用 supported，`supports_function_calling: true`。M6/M7 都用同一个模型做多轮对话与图片输入，不再下载新模型。
+**当前状态：M0–M3 已完成；M4 Gmail 已实现，真机登录、收件箱、回复生成/指令改稿已跑通；M5 邮件回复 Agent 模式已实现并通过构建/单测/lint，等待真机验证；M6 多模态对话页代码完成、构建/单测/lint 通过，等待真机验收；M7 QQ 机器人代码完成、构建/单测/lint 通过，已按多轮真机反馈修复身份/多轮/后台断线/回复格式/注入测试空回复/大退停止服务，并支持自定义人设及身份兜底（默认 LocalAgent），等待复测。** 当前真机模型已换到 2026-12-14 版 `gemma-4-E4B-it.litertlm`，Model probe 显示工具调用 supported，`supports_function_calling: true`。M6/M7 都用同一个模型做多轮对话与图片输入，不再下载新模型。
 
 | 里程碑 | 状态 | 已验收/落地 |
 |---|---|---|
@@ -19,7 +19,7 @@
 | M4 Gmail | 🟡 真机主流程已通 | AppAuth OAuth + Keystore token / 未读同步 / MIME 解析 / 线程内回复 / 新邮件起草 + 收件人解析 + 草稿发送；DB v6；登录/收件箱/回复生成已真机验证 |
 | M5 Agent | 🟡 代码完成，待真机 | 先做 Gmail 回复 Agent（只读工具/5 次调用/60 秒/ask_user/证据）；其余工具循环/批量未读/设置随后 |
 | M6 对话页 | 🟡 代码完成，待真机 | DeepSeek 网页版风格本地聊天：持久 Conversation 多轮上下文、流式、图片输入、Room 历史（DB v8）、上下文裁剪、Markdown、停止/重生成；见 `docs/m6-chat-plan.md` / `docs/m6-chat-handoff.md` |
-| M7 QQ 机器人 | 🟡 代码完成，待复测 | 手机前台服务 + 官方 WebSocket（无公网）+ 群 @/单聊 + 纯聊天 + 按会话限频 + Gemma4 图片输入 + 独立 QQ 页 + DB v9；已按多轮真机反馈修复身份/多轮/后台断线/回复格式/注入测试空回复/大退停止服务，并支持自定义人设（默认 LocalAgent）；见 `docs/m7-qq-bot-plan.md` / `docs/m7-qq-bot-handoff.md`。原 M7「打磨」顺延为 M8 |
+| M7 QQ 机器人 | 🟡 代码完成，待复测 | 手机前台服务 + 官方 WebSocket（无公网）+ 群 @/单聊 + 纯聊天 + 按会话限频 + Gemma4 图片输入 + 独立 QQ 页 + DB v9；已按多轮真机反馈修复身份/多轮/后台断线/回复格式/注入测试空回复/大退停止服务，并支持自定义人设及身份兜底（默认 LocalAgent）；见 `docs/m7-qq-bot-plan.md` / `docs/m7-qq-bot-handoff.md`。原 M7「打磨」顺延为 M8 |
 | M8 打磨 | 未开始 | 模型管理 / 兼容性 / 合规 |
 
 **当前真机配置**：Redmi K70 Pro，`gemma-4-E4B-it.litertlm` 2026-12-14 版（约 3.49 GB，含最新 Gemma4 chat template 与 `supports_function_calling: true`），GPU 加载约 10 s、PSS 约 1.29 GB，`maxNumTokens=4096`。0.6B 只保留链路冒烟。

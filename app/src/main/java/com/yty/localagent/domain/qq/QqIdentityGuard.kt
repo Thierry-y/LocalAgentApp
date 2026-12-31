@@ -20,17 +20,22 @@ object QqIdentityGuard {
         userText: String,
         reply: String,
         identityName: String? = QqPrompt.IDENTITY_NAME,
+        fallbackAnswer: String? = null,
     ): String {
-        // 自定义人设时没有固定名字可改写；强制写回 LocalAgent 会破坏用户的人设。
-        if (identityName.isNullOrBlank()) return reply
+        // 没有任何身份信息时不改写，避免把自定义人设改坏。
+        if (identityName.isNullOrBlank() && fallbackAnswer.isNullOrBlank()) return reply
         if (!isIdentityQuestion(userText)) return reply
+        val name = identityName?.takeIf { it.isNotBlank() }
         val leaked = otherModelPattern.containsMatchIn(reply) ||
-            !reply.contains(identityName, ignoreCase = true)
+            (name != null && !reply.contains(name, ignoreCase = true))
         if (!leaked) return reply
+        // 自定义人设优先用“从人设推导出的第一人称身份回答”，不要强行写回 LocalAgent。
+        fallbackAnswer?.trim()?.takeIf { it.isNotEmpty() }?.let { return it }
+        if (name == null) return reply
         return if (containsCjk(userText)) {
-            "我是 $identityName，一个在手机上本地部署的 AI Agent。"
+            "我是 $name，一个在手机上本地部署的 AI Agent。"
         } else {
-            "I'm $identityName, an AI agent running locally on this phone."
+            "I'm $name, an AI agent running locally on this phone."
         }
     }
 
