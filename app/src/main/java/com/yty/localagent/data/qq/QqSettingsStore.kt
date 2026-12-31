@@ -2,6 +2,7 @@ package com.yty.localagent.data.qq
 
 import android.content.Context
 import androidx.core.content.edit
+import com.yty.localagent.domain.qq.QqPrompt
 
 /**
  * QQ 机器人的非密设置。AppSecret 不在这里，见 [QqCredentialStore]。
@@ -31,6 +32,18 @@ class QqSettingsStore(context: Context) {
         prefs.edit { putInt(KEY_REPLY_LIMIT, value.coerceIn(MIN_REPLY_LIMIT, MAX_REPLY_LIMIT)) }
     }
 
+    /** 用户自定义的 QQ 人设 Prompt；未设置时回到默认 LocalAgent。 */
+    fun persona(): String = QqPrompt.normalizedPersona(prefs.getString(KEY_PERSONA, null))
+
+    fun setPersona(value: String) {
+        val normalized = QqPrompt.normalizedPersona(value)
+        prefs.edit {
+            // 存成默认值等价于没设置，后续默认人设升级时还能跟着变。
+            if (normalized == QqPrompt.DEFAULT_PERSONA) remove(KEY_PERSONA)
+            else putString(KEY_PERSONA, normalized)
+        }
+    }
+
     companion object {
         const val DEFAULT_APP_ID = "1906859639"
         const val DEFAULT_REPLY_LIMIT = 6
@@ -40,5 +53,6 @@ class QqSettingsStore(context: Context) {
         private const val KEY_APP_ID = "app_id"
         private const val KEY_ENABLED = "enabled"
         private const val KEY_REPLY_LIMIT = "reply_limit_per_minute"
+        private const val KEY_PERSONA = "persona_prompt"
     }
 }

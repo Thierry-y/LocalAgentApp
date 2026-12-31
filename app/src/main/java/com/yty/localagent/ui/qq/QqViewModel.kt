@@ -10,6 +10,7 @@ import com.yty.localagent.core.llm.ModelCapabilities
 import com.yty.localagent.data.qq.QqBotStatus
 import com.yty.localagent.data.qq.QqSettingsStore
 import com.yty.localagent.domain.qq.QqConversationSummary
+import com.yty.localagent.domain.qq.QqPrompt
 import com.yty.localagent.service.QqBotService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -25,6 +26,7 @@ data class QqUiState(
     val hasSecret: Boolean = false,
     val enabled: Boolean = false,
     val limitPerMinute: Int = QqSettingsStore.DEFAULT_REPLY_LIMIT,
+    val personaInput: String = QqPrompt.DEFAULT_PERSONA,
     val status: QqBotStatus = QqBotStatus(),
     val llm: LlmState = LlmState.Idle,
     val modelCapabilities: ModelCapabilities? = null,
@@ -60,6 +62,7 @@ class QqViewModel(application: Application) : AndroidViewModel(application) {
                     hasSecret = credentials.hasSecret(),
                     enabled = settings.enabled(),
                     limit = settings.replyLimitPerMinute(),
+                    persona = settings.persona(),
                     modelName = modelStore.selectedModel()?.name,
                 )
             }
@@ -69,6 +72,7 @@ class QqViewModel(application: Application) : AndroidViewModel(application) {
                     hasSecret = loaded.hasSecret,
                     enabled = loaded.enabled,
                     limitPerMinute = loaded.limit,
+                    personaInput = loaded.persona,
                     selectedModelName = loaded.modelName,
                 )
             }
@@ -114,6 +118,39 @@ class QqViewModel(application: Application) : AndroidViewModel(application) {
 
     fun updateSecret(value: String) {
         _ui.update { it.copy(secretInput = value, error = null, message = null) }
+    }
+
+    fun updatePersona(value: String) {
+        // 输入框直接截断到上限；QqPrompt 和 QqSettingsStore 还会再归一化一次。
+        _ui.update {
+            it.copy(
+                personaInput = value.take(QqPrompt.MAX_PERSONA_CHARS),
+                error = null,
+                message = null,
+            )
+        }
+    }
+
+    fun savePersona() {
+        settings.setPersona(_ui.value.personaInput)
+        _ui.update {
+            it.copy(
+                personaInput = settings.persona(),
+                error = null,
+                message = app.getString(R.string.qq_persona_saved),
+            )
+        }
+    }
+
+    fun resetPersona() {
+        settings.setPersona(QqPrompt.DEFAULT_PERSONA)
+        _ui.update {
+            it.copy(
+                personaInput = settings.persona(),
+                error = null,
+                message = app.getString(R.string.qq_persona_reset_done),
+            )
+        }
     }
 
     fun saveCredentials() {
@@ -258,6 +295,7 @@ class QqViewModel(application: Application) : AndroidViewModel(application) {
         val hasSecret: Boolean,
         val enabled: Boolean,
         val limit: Int,
+        val persona: String,
         val modelName: String?,
     )
 }

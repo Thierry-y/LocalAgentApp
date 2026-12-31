@@ -19,8 +19,10 @@ object QqIdentityGuard {
     fun maybeRewrite(
         userText: String,
         reply: String,
-        identityName: String = QqPrompt.IDENTITY_NAME,
+        identityName: String? = QqPrompt.IDENTITY_NAME,
     ): String {
+        // 自定义人设时没有固定名字可改写；强制写回 LocalAgent 会破坏用户的人设。
+        if (identityName.isNullOrBlank()) return reply
         if (!isIdentityQuestion(userText)) return reply
         val leaked = otherModelPattern.containsMatchIn(reply) ||
             !reply.contains(identityName, ignoreCase = true)

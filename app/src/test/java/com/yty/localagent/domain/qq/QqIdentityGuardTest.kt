@@ -56,4 +56,13 @@ class QqIdentityGuardTest {
             QqIdentityGuard.maybeRewrite("你是谁", "我是 DeepSeek，一个 AI 助手。"),
         )
     }
+
+    @Test
+    fun skipsRewriteWhenCustomPersonaHasNoFixedName() {
+        val reply = "我是小美，一个爱吐槽但靠谱的助手。"
+        assertEquals(
+            reply,
+            QqIdentityGuard.maybeRewrite("你是谁", reply, identityName = null),
+        )
+    }
 }

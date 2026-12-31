@@ -400,6 +400,14 @@
     <string name="qq_secret_required_hint">填写 QQ 开放平台管理端的 App Secret。</string>
     <string name="qq_save">保存</string>
     <string name="qq_saved">凭据已保存。</string>
+    <string name="qq_persona_title">人设</string>
+    <string name="qq_persona_label">人设 Prompt</string>
+    <string name="qq_persona_hint">默认是 LocalAgent，可直接改写成想要的人设（例如“你是小美，一个爱吐槽但靠谱的助手”）。这里只写人设；纯文本、不复述、不 @ 等 QQ 固定规则仍由 App 追加，最多 %1$d 字。内容只保存在本机，下一条 QQ 消息生效。</string>
+    <string name="qq_persona_count">已输入 %1$d/%2$d</string>
+    <string name="qq_persona_save">保存人设</string>
+    <string name="qq_persona_reset">恢复默认</string>
+    <string name="qq_persona_saved">人设已保存，下一条 QQ 消息生效。</string>
+    <string name="qq_persona_reset_done">已恢复默认 LocalAgent 人设。</string>
     <string name="qq_error_no_app_id">请填写 App ID。</string>
     <string name="qq_error_no_secret">请填写 App Secret。</string>
     <string name="qq_error_no_model">请先在模型页选择一个模型。</string>

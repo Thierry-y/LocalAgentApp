@@ -58,6 +58,7 @@ import com.yty.localagent.data.qq.QqSettingsStore
 import com.yty.localagent.data.qq.QqSkipReason
 import com.yty.localagent.domain.chat.ChatRole
 import com.yty.localagent.domain.qq.QqConversationSummary
+import com.yty.localagent.domain.qq.QqPrompt
 import com.yty.localagent.domain.qq.QqScene
 import java.text.DateFormat
 import java.util.Date
@@ -133,6 +134,14 @@ fun QqScreen(
                     onAppId = viewModel::updateAppId,
                     onSecret = viewModel::updateSecret,
                     onSave = viewModel::saveCredentials,
+                )
+            }
+            item {
+                PersonaCard(
+                    state = state,
+                    onPersona = viewModel::updatePersona,
+                    onSave = viewModel::savePersona,
+                    onReset = viewModel::resetPersona,
                 )
             }
             item {
@@ -286,6 +295,47 @@ private fun CredentialsCard(
             enabled = !state.saving,
         ) {
             Text(stringResource(R.string.qq_save))
+        }
+    }
+}
+
+@Composable
+private fun PersonaCard(
+    state: QqUiState,
+    onPersona: (String) -> Unit,
+    onSave: () -> Unit,
+    onReset: () -> Unit,
+) {
+    SectionCard(stringResource(R.string.qq_persona_title)) {
+        OutlinedTextField(
+            value = state.personaInput,
+            onValueChange = onPersona,
+            label = { Text(stringResource(R.string.qq_persona_label)) },
+            modifier = Modifier.fillMaxWidth(),
+            minLines = 4,
+            maxLines = 8,
+        )
+        Text(
+            text = stringResource(R.string.qq_persona_hint, QqPrompt.MAX_PERSONA_CHARS),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Text(
+            text = stringResource(
+                R.string.qq_persona_count,
+                state.personaInput.length,
+                QqPrompt.MAX_PERSONA_CHARS,
+            ),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = onSave) {
+                Text(stringResource(R.string.qq_persona_save))
+            }
+            OutlinedButton(onClick = onReset) {
+                Text(stringResource(R.string.qq_persona_reset))
+            }
         }
     }
 }

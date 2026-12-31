@@ -400,6 +400,14 @@
     <string name="qq_secret_required_hint">Enter the App Secret from the QQ Open Platform.</string>
     <string name="qq_save">Save</string>
     <string name="qq_saved">Credentials saved.</string>
+    <string name="qq_persona_title">Persona</string>
+    <string name="qq_persona_label">Persona prompt</string>
+    <string name="qq_persona_hint">Default is LocalAgent. Replace it with the persona you want (for example, "You are Xiaomei, a sharp but reliable assistant."). Write only the persona here; fixed QQ rules (plain text, no echoing, no @ mentions, and so on) are still appended by the app. Up to %1$d characters; stored only on this device and applied to the next QQ message.</string>
+    <string name="qq_persona_count">%1$d/%2$d</string>
+    <string name="qq_persona_save">Save persona</string>
+    <string name="qq_persona_reset">Reset to default</string>
+    <string name="qq_persona_saved">Persona saved. It applies to the next QQ message.</string>
+    <string name="qq_persona_reset_done">Restored the default LocalAgent persona.</string>
     <string name="qq_error_no_app_id">Enter the App ID.</string>
     <string name="qq_error_no_secret">Enter the App Secret.</string>
     <string name="qq_error_no_model">Select a model on the Models page first.</string>

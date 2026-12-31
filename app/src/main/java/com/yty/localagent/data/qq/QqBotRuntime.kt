@@ -321,6 +321,8 @@ class QqBotRuntime(
         }
         acquireWakeLock()
         var conversationId: Long? = null
+        val persona = settings.persona()
+        val customPersona = !QqPrompt.isDefaultPersona(persona)
         try {
             ensureModelForTurn()
             val conversation = repository.findOrCreateConversation(
@@ -396,7 +398,7 @@ class QqBotRuntime(
                 storedText
             }
             val modelText = baseText + imageNote
-            val systemOverhead = qqSystemOverhead(event.scene)
+            val systemOverhead = qqSystemOverhead(event.scene, persona)
             val inputTokens = ChatContextPlanner.estimateTokens(modelText) +
                 ChatContextPlanner.MESSAGE_OVERHEAD_TOKENS +
                 effectiveImages.size * ChatContextPlanner.IMAGE_TOKEN_ESTIMATE
@@ -423,7 +425,7 @@ class QqBotRuntime(
                 maxImagesInContext = LlmLimits.MAX_NUM_IMAGES,
                 supportsVision = vision,
             )
-            val systemPrompt = QqPrompt.system(event.scene, plan.trimmed)
+            val systemPrompt = QqPrompt.system(event.scene, plan.trimmed, persona)
             // 不依赖 initialMessages 回放：把历史明确放进当前轮，Gemma4 真机上更可靠。
             val fullPrompt = QqTranscript.build(
                 entries = plan.entries,
@@ -447,7 +449,7 @@ class QqBotRuntime(
             val finalReplyText = QqIdentityGuard.maybeRewrite(
                 userText = rawText,
                 reply = replyText,
-                identityName = QqPrompt.IDENTITY_NAME,
+                identityName = if (customPersona) null else QqPrompt.IDENTITY_NAME,
             )
             deliverReply(conversation.id, event, finalReplyText)
         } catch (e: CancellationException) {
@@ -652,9 +654,9 @@ class QqBotRuntime(
         )
     }
 
-    private fun qqSystemOverhead(scene: QqScene): Int = maxOf(
-        ChatContextPlanner.estimateTokens(QqPrompt.system(scene, false)),
-        ChatContextPlanner.estimateTokens(QqPrompt.system(scene, true)),
+    private fun qqSystemOverhead(scene: QqScene, persona: String): Int = maxOf(
+        ChatContextPlanner.estimateTokens(QqPrompt.system(scene, false, persona)),
+        ChatContextPlanner.estimateTokens(QqPrompt.system(scene, true, persona)),
     ) + ChatLimits.TEMPLATE_OVERHEAD_TOKENS
 
     private fun conversationKey(scene: QqScene, targetOpenId: String): String =
