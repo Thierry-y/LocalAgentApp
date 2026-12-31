@@ -1,6 +1,6 @@
 # M7 QQ 机器人：真机验收交接
 
-> 代码状态：实现完成，`assembleDebug` / `testDebugUnitTest`（224 个 JVM 单测）/ `lintDebug` 通过。2026-12-30 第二轮修复了身份、多轮、后台断线；2026-12-31 第三轮修复了群聊复述、每条自称和 Markdown 符号，并补了身份/规则覆盖测试的空回复兜底，等待复测。
+> 代码状态：实现完成，`assembleDebug` / `testDebugUnitTest`（224 个 JVM 单测）/ `lintDebug` 通过。2026-12-30 第二轮修复了身份、多轮、后台断线；2026-12-31 第三轮修复了群聊复述、每条自称和 Markdown 符号，并补了身份/规则覆盖测试的空回复兜底；第四轮修复了大退后前台服务不退出，等待复测。
 > 未完成：真机端到端验证、在真机输入 AppSecret、通知权限/电池白名单实测。
 > 计划：`docs/m7-qq-bot-plan.md`。开工锚点：`pre-m7`。
 
@@ -18,7 +18,25 @@
 - 每个群/单聊单独限频，默认 **6 条/分钟**；在**收到消息时**判定，超出直接丢弃并计数，不回复“太频繁”。没有发送者白名单，群里任何能 @ 机器人的人都能触发。
 - AppSecret 只在 QQ 页手动输入，Android Keystore 加密；不进 `local.properties` / BuildConfig / 仓库 / 日志。AppID 默认 `1906859639`。
 - 独立 Room 表 `qq_conversations` / `qq_messages`（DB v9）；QQ 页显示最近会话摘要，不混现有聊天页。
-- 常驻通知、开机恢复（受 ROM 自启动限制）、服务级 PARTIAL_WAKE_LOCK + 生成/发送期间额外 hold；停止服务不释放全局 Gemma4（避免打断聊天页），但会释放唤醒锁。
+- 常驻通知、开机恢复（受 ROM 自启动限制）、服务级 PARTIAL_WAKE_LOCK + 生成/发送期间额外 hold；从最近任务划掉 App 会停止服务并移除通知；停止服务不释放全局 Gemma4（避免打断聊天页），但会释放唤醒锁。
+
+## 第四轮：大退停止前台服务（2026-12-31，先看这里）
+
+用户反馈：开启“在前台运行 QQ 机器人”后，从最近任务划掉 App，前台通知和服务仍然常驻。本轮修复：
+
+- `QqBotService` 在 manifest 声明 `android:stopWithTask="true"`：从最近任务移除 App 时系统直接停止服务，不会按 `START_STICKY` 自动恢复。
+- `onDestroy` 显式 `stopForeground(STOP_FOREGROUND_REMOVE)` 并 cancel 通知；原有 runtime 停止、唤醒锁释放、状态置 STOPPED 保留。
+- 只影响“从最近任务划掉”。按 Home、锁屏、切后台仍按之前的电池优化/唤醒锁/网络回调常驻，不会回退。
+- 开关状态不重置：重新打开 App 或开机时，若“在前台运行”仍开启，按原逻辑自动恢复。如果希望大退同时也把开关关掉、下次不自动恢复，告诉我。
+
+复测：
+
+1. 开启“在前台运行 QQ 机器人”，确认出现常驻通知，从另一台设备 @ 或私聊能收到回复。
+2. 按 Home 或锁屏 1 分钟，机器人仍在线（确认后台常驻没有回归）。
+3. 打开最近任务，把 LocalAgent 划掉：通知应立即消失，QQ 侧机器人离线、不再回复；`adb logcat -s QqBotService` 应能看到 `destroyed`。
+4. 重新打开 App：开关仍开时服务会自动恢复（设计如此；如果这不是你要的，明确说“大退也关开关”）。
+
+若划掉后通知仍在：先确认安装的是最新构建（合并 manifest 里有 `stopWithTask="true"`），再贴机型/ROM、通知截图和 `adb logcat -s QqBotService QqBot QqGateway` 片段（不要 AppSecret）。
 
 ## 第三轮回复质量复测（2026-12-31，先看这里）
 

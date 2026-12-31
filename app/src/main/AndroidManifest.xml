@@ -73,6 +73,7 @@
         <service
             android:name=".service.QqBotService"
             android:exported="false"
+            android:stopWithTask="true"
             android:foregroundServiceType="remoteMessaging" />
 
         <receiver

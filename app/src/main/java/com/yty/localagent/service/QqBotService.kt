@@ -124,6 +124,11 @@ class QqBotService : Service() {
         container.qqStatus.update {
             it.copy(running = false, connection = QqConnectionState.STOPPED)
         }
+        // 大退/停止服务时必须移除前台通知；不能依赖 OEM 自动清理。
+        runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
+        runCatching {
+            getSystemService(NotificationManager::class.java)?.cancel(NOTIFICATION_ID)
+        }
         Log.i(TAG, "destroyed")
         super.onDestroy()
     }

@@ -408,7 +408,7 @@
     <string name="qq_error_clear_failed">Could not clear QQ history.</string>
     <string name="qq_service_title">Foreground service</string>
     <string name="qq_service_switch">Run QQ bot in foreground</string>
-    <string name="qq_service_hint">WebSocket stays connected while the service runs. Gemma4 stays loaded and the service holds a CPU wake lock; keep the phone charged and allow autostart/battery exemption.</string>
+    <string name="qq_service_hint">WebSocket stays connected while the service runs. Gemma4 stays loaded and the service holds a CPU wake lock; keep the phone charged and allow autostart/battery exemption. Swiping the app away from Recents stops the service and removes the notification; reopening the app or rebooting restores it if the switch is still on.</string>
     <string name="qq_notifications_off">Notifications are off. Allow them so the foreground service stays visible.</string>
     <string name="qq_notifications_settings">Notification settings</string>
     <string name="qq_battery_restricted">Battery optimization may cut the background connection. Disable it and allow autostart.</string>
