@@ -4,7 +4,7 @@ Android 端侧 AI 助理：本地 LiteRT-LM 模型读短信 / Gmail，做会话�
 
 ## 当前进度
 
-**M0–M3 已完成；M4 Gmail 真机主流程已跑通（登录/收件箱/回复生成），M5 邮件回复 Agent 代码完成并已做防提示注入加固、等待真机验证；M6 多模态对话页代码完成、构建/单测/lint 通过，等待真机验收；M7 QQ 机器人已完成两轮真机反馈修复（身份、多轮、后台断线、群聊复述/自称/Markdown 回复），身份确认只用 LocalAgent，构建/单测/lint 通过，等待复测。** 详细的验收记录、决策和坑都在 [docs/litert-agent-plan.md](docs/litert-agent-plan.md) §0 和 §5；M5 计划见 [docs/m5-email-agent-plan.md](docs/m5-email-agent-plan.md)，M6 计划/交接见 [docs/m6-chat-plan.md](docs/m6-chat-plan.md) / [docs/m6-chat-handoff.md](docs/m6-chat-handoff.md)，M7 计划/交接见 [docs/m7-qq-bot-plan.md](docs/m7-qq-bot-plan.md) / [docs/m7-qq-bot-handoff.md](docs/m7-qq-bot-handoff.md)。
+**M0–M3 已完成；M4 Gmail 真机主流程已跑通（登录/收件箱/回复生成），M5 邮件回复 Agent 代码完成并已做防提示注入加固、等待真机验证；M6 多模态对话页代码完成、构建/单测/lint 通过，等待真机验收；M7 QQ 机器人已完成多轮真机反馈修复（身份、多轮、后台断线、群聊复述/自称/Markdown 回复、注入/改身份测试空回复），身份确认只用 LocalAgent，构建/单测/lint 通过，等待复测。** 详细的验收记录、决策和坑都在 [docs/litert-agent-plan.md](docs/litert-agent-plan.md) §0 和 §5；M5 计划见 [docs/m5-email-agent-plan.md](docs/m5-email-agent-plan.md)，M6 计划/交接见 [docs/m6-chat-plan.md](docs/m6-chat-plan.md) / [docs/m6-chat-handoff.md](docs/m6-chat-handoff.md)，M7 计划/交接见 [docs/m7-qq-bot-plan.md](docs/m7-qq-bot-plan.md) / [docs/m7-qq-bot-handoff.md](docs/m7-qq-bot-handoff.md)。
 
 | 阶段 | 状态 | 内容 |
 |---|---|---|
@@ -15,7 +15,7 @@ Android 端侧 AI 助理：本地 LiteRT-LM 模型读短信 / Gmail，做会话�
 | M4 | 🟡 真机主流程已通 | Gmail OAuth、待回复同步、MIME、回复/新邮件起草 + 收件人解析 + 发送 |
 | M5 | 🟡 代码完成，待真机 | Gmail 回复 Agent：原生工具调用、5 次/60 秒、ask_user、证据来源；防提示注入（跨发件人搜索批准、读取 allowlist、敏感信息拦截） |
 | M6 | 🟡 代码完成，待真机 | 本地多模态聊天：持久会话多轮上下文、流式/停止/重生成、图片输入、会话列表、上下文裁剪、Markdown、Room DB v8 |
-| M7 | 🟡 代码完成，待复测 | QQ 机器人：手机前台服务 + 官方 WebSocket（无公网）+ 群 @/单聊 + 纯聊天 + 按会话限频 + Gemma4 图片输入 + 独立 QQ 页 + Room DB v9；已按两轮真机反馈修复身份/多轮/后台断线/回复格式 |
+| M7 | 🟡 代码完成，待复测 | QQ 机器人：手机前台服务 + 官方 WebSocket（无公网）+ 群 @/单聊 + 纯聊天 + 按会话限频 + Gemma4 图片输入 + 独立 QQ 页 + Room DB v9；已按多轮真机反馈修复身份/多轮/后台断线/回复格式/注入测试空回复 |
 
 M3 的回复 prompt 已重构为「场景 few-shot + 同 thread 历史参考」。M4 需要一个 Google Cloud Android OAuth client：在 `local.properties` 写 `gmail.clientId=…apps.googleusercontent.com` 后重新构建安装；具体步骤见交接文档。M5 先做 Gmail 回复 Agent（只读工具、5 次工具调用/60 秒、`ask_user`、证据来源），代码完成待真机；已加防提示注入加固。M6 的聊天入口在收件箱顶部「AI 对话 / AI chat」；M7 的入口是同一顶部栏的「QQ / QQ」，AppSecret 在 QQ 页手动录入并存入 Keystore。两者的真机验收步骤见交接文档。
 
@@ -92,3 +92,4 @@ app/src/main/java/com/yty/localagent/
 - QQ 发送前会做纯文本清洗：去掉群聊开头复述的用户原话、`@昵称`、`昵称：`/`用户：` 前缀，以及 `*`、`**`、`#`、反引号等 Markdown 符号；这些清洗只用于 QQ，不影响 M6 聊天页的 Markdown 渲染。
 - QQ 常驻现在会持有服务级 CPU 唤醒锁，并要求用户关闭电池优化/允许自启动（QQ 页有按钮）；否则 Android Doze/OEM 仍可能在息屏后切断 WebSocket。停止服务会释放唤醒锁，但 Gemma4 仍常驻，耗电明显。
 - QQ 侧只有纯聊天，不会注入短信、Gmail、通讯录或邮件 Agent 工具；AppSecret 只由用户在 QQ 页手动输入并走 Android Keystore。当前按「个人自用、APK 不公开分发」设计，若要分享 APK 或给他人使用，应改为服务端中转保管 secret。
+- QQ 机器人和 M6 聊天页都是纯聊天、无工具：提示注入最多影响人设/语气，不能读取短信、Gmail、通讯录或文件。两个 system prompt 都明确拒绝“忽略规则/改身份”的请求，QQ 身份类回答另有输出兜底；M5 邮件 Agent 的硬防注入（审批/allowlist/安全校验）是独立的一套，不要把提示词当强安全边界。

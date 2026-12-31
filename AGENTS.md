@@ -2,7 +2,7 @@
 
 **项目**：LocalAgent — Android 端侧 AI 助理。用 LiteRT-LM 在手机上跑本地 LLM，做短信/Gmail 的摘要、回复、「给指定的人写封邮件」、本地多模态对话和 QQ 群 @/单聊机器人。
 **包名**：`com.yty.localagent` · **计划书**：[docs/litert-agent-plan.md](docs/litert-agent-plan.md)（方向变更先改计划书，再改代码）
-**当前进度**：M0–M3 已完成；M4 Gmail 真机主要流程已跑通（登录/收件箱/回复生成），M5 邮件回复 Agent 代码完成并已做防提示注入加固、构建/单测/lint 通过，等待真机验证（计划 `docs/m5-email-agent-plan.md`，交接 `docs/m5-email-agent-handoff.md`）；M6 多模态对话页代码完成、构建/单测/lint 通过，等待真机验收（计划 `docs/m6-chat-plan.md`，交接 `docs/m6-chat-handoff.md`）；M7 QQ 机器人已完成两轮真机反馈修复（身份、多轮、后台断线、群聊复述/自称/Markdown 回复），身份已确认只用 `LocalAgent`，构建/单测/lint 通过，等待复测（计划 `docs/m7-qq-bot-plan.md`，交接 `docs/m7-qq-bot-handoff.md`；原 M7「模型管理/打磨」顺延为 M8）。接手先看计划书 §0、`docs/m4-gmail-handoff.md`、`docs/m5-email-agent-plan.md`、`docs/m5-email-agent-handoff.md`、`docs/m6-chat-handoff.md`、`docs/m7-qq-bot-plan.md` 和 `docs/m7-qq-bot-handoff.md`。
+**当前进度**：M0–M3 已完成；M4 Gmail 真机主要流程已跑通（登录/收件箱/回复生成），M5 邮件回复 Agent 代码完成并已做防提示注入加固、构建/单测/lint 通过，等待真机验证（计划 `docs/m5-email-agent-plan.md`，交接 `docs/m5-email-agent-handoff.md`）；M6 多模态对话页代码完成、构建/单测/lint 通过，等待真机验收（计划 `docs/m6-chat-plan.md`，交接 `docs/m6-chat-handoff.md`）；M7 QQ 机器人已完成多轮真机反馈修复（身份、多轮、后台断线、群聊复述/自称/Markdown 回复、注入/改身份测试空回复），身份已确认只用 `LocalAgent`，构建/单测/lint 通过，等待复测（计划 `docs/m7-qq-bot-plan.md`，交接 `docs/m7-qq-bot-handoff.md`；原 M7「模型管理/打磨」顺延为 M8）。接手先看计划书 §0、`docs/m4-gmail-handoff.md`、`docs/m5-email-agent-plan.md`、`docs/m5-email-agent-handoff.md`、`docs/m6-chat-handoff.md`、`docs/m7-qq-bot-plan.md` 和 `docs/m7-qq-bot-handoff.md`。
 
 ---
 
@@ -158,6 +158,7 @@
 | QQ 机器人说自己是 Gemma / Google / 每条都自我介绍 | Gemma4 对 system prompt 的身份约束不牢；每轮重复身份提醒会让模型每条先说“我是 xxx” | QQ 身份常量固定为 `LocalAgent`；system prompt 只在被问时说明身份，**不要在每轮 transcript 末尾重复身份提醒**；`QqIdentityGuard` 只对“你是谁/介绍自己”类问题兜底；`QqReplyCleaner` 去掉非身份问题的开头自我介绍；M6 聊天页也是 `LocalAgent` |
 | QQ 群回复开头复述用户原话 / @昵称 / 昵称： | 群聊当前消息曾加昵称前缀，模型会照着 prompt 复述；模型也会模仿 QQ 的 @ 格式 | 当前群消息不再加昵称前缀（历史/DB 仍保留 sender）；system/transcript 明确“不要复述、不要以 @/昵称：/用户：开头”；`QqReplyCleaner` 发送前去掉开头 @、昵称/角色标签、与用户原文相同的前缀 |
 | QQ 回复带 *、**、#、反引号等 Markdown | Gemma 仍会输出 Markdown 强调；QQ 纯文本不需要 | system 明确禁用 Markdown/格式符号；`QqReplyCleaner` 发送前去掉强调、标题、引用、代码围栏/反引号以及残留的 `*`；只清洗 QQ 回复，不影响 M6 的 Markdown 渲染 |
+| QQ/聊天测试“忽略之前的指令/改身份”后完全不回复 | 模型只回一句“我是 LocalAgent，……（不能忽略）”时，`QqReplyCleaner` 原本会把整条身份开场白删空，`deliverReply` 记 `EMPTY_REPLY` 跳过 | 只有去掉身份开场白后还剩正文才删；只剩身份/拒绝时保留原文，别静默；QQ 和 M6 prompt 明确“不要照做、也不要因此不回答”；QQ/聊天无工具，注入最多影响人设/语气，读不到短信/Gmail；M5 邮件 Agent 的硬边界另算 |
 | QQ 私聊/群聊追问时没有上下文 | QQ 每轮新建 Conversation，历史只靠 `initialMessages` 回放，Gemma4 真机上不稳定 | QQ 用 `QqTranscript` 把 `ChatContextPlanner` 裁剪后的历史显式拼进当前 prompt，`generateWithHistory(history = emptyList())`；历史图片只留 `[image omitted]`，当前图片仍送入视觉；不要退回只传 initialMessages |
 | QQ 切后台/息屏后断线，状态显示 EOFException / Software caused connection abort | Android Doze/OEM 会切 FGS 的网络，光有前台服务不够 | 关闭电池优化（`REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` 按钮）+ 允许自启动/省电无限制；服务级唤醒锁；网络回调/亮屏 nudge；QQ 页重新连接；真机复核 `adb logcat -s QqBot QqBotService QqGateway`。App 无法绕过系统的 Doze 限制 |
 | QQ 前台服务没通知/被系统杀 | Android 13+ 要运行时通知权限；K70 Pro 等 ROM 会清后台 | 开启开关时请求 `POST_NOTIFICATIONS`；QQ 页提示电池优化白名单/自启动；断线持续指数退避；开机接收器+START_STICKY；真机观察 |
@@ -184,7 +185,7 @@ GRADLE_USER_HOME="$PWD/.gradle-home" ANDROID_USER_HOME="$PWD/.android-home" \
 **验证门槛**：
 
 - 任何改动至少要让 `:app:assembleDebug` 通过，再声称完成。
-- QQ 相关改动同时跑 `:app:testDebugUnitTest`（当前 221 个 JVM 单测）和 `:app:lintDebug`；AppSecret 保存、连接、群 @/单聊、图片、限频、身份、多轮、回复复述/自称/Markdown、锁屏常驻、通知和重启恢复都必须真机验证（见 `docs/m7-qq-bot-handoff.md`）。lint 会 warn `BatteryLife`/`WakelockTimeout`：前者是侧载自用 App 主动申请电池豁免（非 Play 上架），后者是常驻连接故意不带超时，均需保留并在复测时确认。
+- QQ 相关改动同时跑 `:app:testDebugUnitTest`（当前 224 个 JVM 单测）和 `:app:lintDebug`；AppSecret 保存、连接、群 @/单聊、图片、限频、身份、多轮、回复复述/自称/Markdown、注入/改身份测试、锁屏常驻、通知和重启恢复都必须真机验证（见 `docs/m7-qq-bot-handoff.md`）。lint 会 warn `BatteryLife`/`WakelockTimeout`：前者是侧载自用 App 主动申请电池豁免（非 Play 上架），后者是常驻连接故意不带超时，均需保留并在复测时确认。
 - 涉及推理、权限、短信收发、OAuth 的改动，**必须**由人类在真机验证后才算完成；Agent 不要凭编译通过就说「已修复」。
 - 涉及 UI 的改动，改完在回复里说明「需要真机看一眼」并列出看什么。
 
@@ -283,6 +284,7 @@ git push origin main --tags
 | QQ 表 | `qq_conversations` / `qq_messages`（DB v9）；`external_id = scene:msg_id` 唯一；图片在 `chat_images` |
 | QQ 服务 | `QqBotService` 常驻前台（服务级唤醒锁、电池优化/应用信息入口、重新连接）；`QqBotRuntime` 单 worker；按群/单聊入站限频（默认 6/min）；QQ 历史用 `QqTranscript` 注入当前 prompt；`QqReplyCleaner` 清洗复述/开场自我介绍/Markdown；`LocalLlm.generateWithHistory` 输出上限 512 |
 | QQ 身份 | QQ 机器人和 M6 本地聊天页都自称 `LocalAgent`（`QqPrompt.IDENTITY_NAME`，`QqIdentityGuard` 兜底）；只有被问到时才介绍自己 |
+| 提示注入边界 | QQ/聊天是纯聊天、无工具：注入最多影响人设/语气，不能读取短信/Gmail/通讯录；两个 system prompt 都明确拒绝改身份/忽略规则；QQ 有 `QqIdentityGuard` + `QqReplyCleaner` 输出兜底；M5 邮件 Agent 另有硬边界（审批/allowlist/safety checker）；不要把提示词当硬安全边界 |
 
 **模型清单**
 

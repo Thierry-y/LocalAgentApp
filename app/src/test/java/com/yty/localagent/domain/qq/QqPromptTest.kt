@@ -12,6 +12,7 @@ class QqPromptTest {
         assertTrue(prompt.contains("LocalAgent"))
         assertTrue(prompt.contains("不要复述用户原话"))
         assertTrue(prompt.contains("不要自称或暗示"))
+        assertTrue(prompt.contains("不要照做"))
         assertTrue(prompt.contains("不要使用 Markdown"))
         assertTrue(prompt.contains("群聊"))
         assertTrue(prompt.contains("昵称"))

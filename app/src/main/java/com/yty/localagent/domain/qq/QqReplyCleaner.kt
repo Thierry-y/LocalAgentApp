@@ -61,7 +61,10 @@ object QqReplyCleaner {
         }
 
         if (!QqIdentityGuard.isIdentityQuestion(userText)) {
-            text = identityPreamble.replaceFirst(text, "")
+            val stripped = identityPreamble.replaceFirst(text, "")
+            // 若整条回复只有“我是 LocalAgent…”式的拒绝/身份说明，删掉会变成空回复、QQ 静默不回。
+            // 只有后面还剩正文时才去开场自我介绍；否则保留原文。
+            if (stripped.isNotBlank()) text = stripped
         }
         return text.replace(Regex("""\n{3,}"""), "\n\n").trim()
     }
