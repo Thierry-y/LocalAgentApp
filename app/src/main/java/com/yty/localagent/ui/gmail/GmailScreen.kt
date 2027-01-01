@@ -5,6 +5,8 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -30,6 +32,8 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -61,11 +65,14 @@ import com.yty.localagent.data.gmail.RecipientCandidate
 import com.yty.localagent.domain.mail.EmailTone
 import com.yty.localagent.domain.mail.agent.EmailEvidence
 import com.yty.localagent.domain.mail.agent.EmailEvidenceSource
+import com.yty.localagent.ui.components.AppIcons
+import com.yty.localagent.ui.components.ModelStatusStrip
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun GmailScreen(
     onBack: () -> Unit,
+    onOpenSettings: () -> Unit,
     viewModel: GmailViewModel = viewModel(),
 ) {
     val state by viewModel.ui.collectAsStateWithLifecycle()
@@ -95,6 +102,8 @@ fun GmailScreen(
 
     Scaffold(
         modifier = Modifier.fillMaxSize(),
+        // 底部导航由 App 外壳统一处理；这里只避让输入法，不重复加系统导航栏 inset。
+        contentWindowInsets = WindowInsets.ime,
         topBar = {
             TopAppBar(
                 title = {
@@ -105,10 +114,13 @@ fun GmailScreen(
                     )
                 },
                 navigationIcon = {
-                    TextButton(
-                        onClick = { if (state.opened != null) viewModel.closeMessage() else onBack() },
-                    ) {
-                        Text(stringResource(R.string.action_back))
+                    if (state.opened != null) {
+                        IconButton(onClick = { viewModel.closeMessage() }) {
+                            Icon(
+                                imageVector = AppIcons.Back,
+                                contentDescription = stringResource(R.string.action_back),
+                            )
+                        }
                     }
                 },
                 actions = {
@@ -125,6 +137,15 @@ fun GmailScreen(
         },
     ) { innerPadding ->
         Column(modifier = Modifier.padding(innerPadding)) {
+            ModelStatusStrip(
+                llm = state.llm,
+                selectedModelName = state.selectedModelName,
+                selectionLoaded = state.selectionLoaded,
+                featureLabel = stringResource(R.string.feature_gmail),
+                onLoad = viewModel::loadModel,
+                onOpenSettings = onOpenSettings,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            )
             if (state.opened != null) {
                 EmailDetail(
                     state = state,

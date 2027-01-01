@@ -19,21 +19,27 @@ import com.google.ai.edge.litertlm.ResponseFormat
 import com.google.ai.edge.litertlm.SamplerConfig
 import com.google.ai.edge.litertlm.ThinkingConfig
 import com.google.ai.edge.litertlm.ToolProvider
+import com.yty.localagent.core.settings.AppSettingsStore
 import java.io.File
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
+import kotlin.math.exp
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.random.Random
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -47,7 +53,10 @@ import kotlinx.coroutines.withTimeoutOrNull
  * 一次性生成在 finally 里先 cancelProcess、等 flow 结束再 close；M6 的聊天会话则长期保留，
  * 只在切换/离开/取消/异常时关闭，见 [openChatSession] / [sendChatMessage]。
  */
-class LocalLlm(context: Context) {
+class LocalLlm(
+    context: Context,
+    private val settings: AppSettingsStore,
+) {
 
     private val cacheDir = File(context.applicationContext.cacheDir, CACHE_DIR).apply { mkdirs() }
 
@@ -71,6 +80,7 @@ class LocalLlm(context: Context) {
     private var engine: Engine? = null
     private var loadedModelPath: String? = null
     private var loadedBackend: BackendKind? = null
+    private var loadedContextTokens: Int = 0
     private var activeConversation: Conversation? = null
 
     // 同一时间只允许一个 Agent 工具会话；普通生成/加载在会话期间会被拒绝。
@@ -86,33 +96,83 @@ class LocalLlm(context: Context) {
     private val chatInferenceActive = AtomicBoolean(false)
     private val chatCancelDeadlineMs = AtomicLong(0L)
 
-    suspend fun load(model: ModelFile, backend: BackendKind) = gate.withLock {
+    /**
+     * 加载模型。后端与上下文长度来自设置页；加载过程不再由各功能页自动触发。
+     * 进度是按上次加载耗时估算的平滑值（原生 initialize 没有进度回调）。
+     */
+    suspend fun load(model: ModelFile) = gate.withLock {
+        val backend = settings.backend.value
+        val contextTokens = contextTokensFor(model)
         if (toolSessionConversation != null) throw LlmBusyException("Agent 正在使用模型")
         if (!model.file.isFile) {
             _state.value = LlmState.Failed("Model file not found: ${model.path}")
             return@withLock
         }
-        if (engine != null && loadedModelPath == model.path && loadedBackend == backend) {
-            _state.value = LlmState.Ready(model.name, backend)
+        if (engine != null && loadedModelPath == model.path && loadedBackend == backend &&
+            loadedContextTokens == contextTokens
+        ) {
+            _state.value = LlmState.Ready(
+                model.name,
+                backend,
+                contextTokens = loadedContextTokens,
+            )
             return@withLock
         }
 
         // 空闲聊天会话占着旧模型的 Conversation，重载引擎前必须先关。
         withContext(dispatcher) { closeEngineQuietly() }
         _modelCapabilities.value = null
-        _state.value = LlmState.Loading(model.name, backend)
+        _state.value = LlmState.Loading(
+            model.name,
+            backend,
+            LlmLoadPhase.PREPARING,
+            PROGRESS_START,
+        )
 
         val startedAt = SystemClock.elapsedRealtime()
+        val expectedMillis = settings.lastLoadMillis(model.path, model.sizeBytes, backend)
+            ?: if (backend == BackendKind.CPU) {
+                DEFAULT_CPU_LOAD_MILLIS
+            } else {
+                DEFAULT_GPU_LOAD_MILLIS
+            }
         try {
-            val outcome = withContext(dispatcher) { loadEngine(model, backend) }
+            val outcome = coroutineScope {
+                val ticker = launch {
+                    while (isActive) {
+                        delay(PROGRESS_TICK_MILLIS)
+                        val elapsed = SystemClock.elapsedRealtime() - startedAt
+                        val eased = 1.0 - exp(-elapsed.toDouble() / expectedMillis)
+                        _state.value = LlmState.Loading(
+                            model.name,
+                            backend,
+                            LlmLoadPhase.LOADING,
+                            (PROGRESS_FLOOR + eased * (PROGRESS_CEILING - PROGRESS_FLOOR))
+                                .toFloat(),
+                        )
+                    }
+                }
+                try {
+                    withContext(dispatcher) { loadEngine(model, backend, contextTokens) }
+                } finally {
+                    ticker.cancel()
+                }
+            }
+            val elapsed = SystemClock.elapsedRealtime() - startedAt
             Log.i(
                 TAG,
-                "model ready in ${SystemClock.elapsedRealtime() - startedAt} ms on " +
-                    "${outcome.backend} (vision=${outcome.capabilities.vision})",
+                "model ready in $elapsed ms on ${outcome.backend} " +
+                    "(vision=${outcome.capabilities.vision}, context=${outcome.contextTokens})",
             )
+            settings.recordLoadMillis(model.path, model.sizeBytes, backend, elapsed)
             // 先更新能力再切 Ready；UI 看到 Ready 时能力一定已就绪。
             _modelCapabilities.value = outcome.capabilities
-            _state.value = LlmState.Ready(model.name, outcome.backend, outcome.fallbackReason)
+            _state.value = LlmState.Ready(
+                model.name,
+                outcome.backend,
+                outcome.fallbackReason,
+                outcome.contextTokens,
+            )
         } catch (e: CancellationException) {
             // 取消可能发生在 initialize 返回之后、状态落盘之前；不要留下 Loading 或半初始化的 Engine。
             withContext(NonCancellable + dispatcher) { closeEngineQuietly() }
@@ -746,19 +806,25 @@ class LocalLlm(context: Context) {
     // ---------------------------------------------------------------- engine lifecycle
 
     /** 必须在 dispatcher 线程上调用；先尝试视觉，再退到 CPU 纯文本。 */
-    private fun loadEngine(model: ModelFile, desired: BackendKind): ModelLoadOutcome {
+    private fun loadEngine(
+        model: ModelFile,
+        desired: BackendKind,
+        contextTokens: Int,
+    ): ModelLoadOutcome {
         val declared = readCapabilities(model)
         var previousFailure: Throwable? = null
         val attempts = engineAttempts(desired, declared)
         for ((index, attempt) in attempts.withIndex()) {
             try {
-                val newEngine = initializeEngine(model, attempt)
+                val newEngine = initializeEngine(model, attempt, contextTokens)
                 engine = newEngine
                 loadedModelPath = model.path
                 loadedBackend = attempt.backend
+                loadedContextTokens = contextTokens
                 return ModelLoadOutcome(
                     backend = attempt.backend,
                     capabilities = declared.copy(vision = declared.vision && attempt.vision),
+                    contextTokens = contextTokens,
                     fallbackReason = if (index == 0) {
                         null
                     } else {
@@ -806,7 +872,11 @@ class LocalLlm(context: Context) {
 
     /** 初始化并发起一次 Conversation 校验，避免第一次点生成才暴露配置问题。 */
     @OptIn(ExperimentalApi::class)
-    private fun initializeEngine(model: ModelFile, attempt: EngineAttempt): Engine {
+    private fun initializeEngine(
+        model: ModelFile,
+        attempt: EngineAttempt,
+        contextTokens: Int,
+    ): Engine {
         // 不开这个开关，getBenchmarkInfo() 会直接抛 "Benchmark is not enabled"。
         // 它必须在 Engine 初始化前设置；M0 探针依赖它拿 decode tok/s。
         ExperimentalFlags.enableBenchmark = true
@@ -815,7 +885,7 @@ class LocalLlm(context: Context) {
             modelPath = model.path,
             backend = backend,
             visionBackend = if (attempt.vision) attempt.backend.toBackend() else null,
-            maxNumTokens = LlmLimits.MAX_CONTEXT_TOKENS,
+            maxNumTokens = contextTokens,
             maxNumImages = if (attempt.vision) LlmLimits.MAX_NUM_IMAGES else null,
             cacheDir = cacheDir.absolutePath,
         )
@@ -837,9 +907,21 @@ class LocalLlm(context: Context) {
         engine = null
         loadedModelPath = null
         loadedBackend = null
+        loadedContextTokens = 0
         return runCatching { current.close() }.onFailure {
             Log.w(TAG, "engine close failed", it)
         }.exceptionOrNull()
+    }
+
+    /**
+     * 设置里的档位再按模型声明的最大上下文截断；模型元数据读不到时按用户设置走。
+     */
+    private fun contextTokensFor(model: ModelFile): Int {
+        val requested = settings.contextTokens.value
+        val modelMax = runCatching {
+            ModelInfo.from(model.path).use { it.maxContextTokens() }
+        }.getOrNull()
+        return if (modelMax != null && modelMax > 0) requested.coerceAtMost(modelMax) else requested
     }
 
     private fun closeConversation(conversation: Conversation) {
@@ -878,6 +960,7 @@ class LocalLlm(context: Context) {
     private data class ModelLoadOutcome(
         val backend: BackendKind,
         val capabilities: ModelCapabilities,
+        val contextTokens: Int,
         val fallbackReason: String?,
     )
 
@@ -889,6 +972,12 @@ class LocalLlm(context: Context) {
         const val CANCEL_TERMINAL_TIMEOUT_MS = 20_000L
         const val CANCEL_POLL_MS = 500L
         const val MISSING_IMAGE_MARKER = "[image omitted]"
+        const val PROGRESS_START = 0.02f
+        const val PROGRESS_FLOOR = 0.06f
+        const val PROGRESS_CEILING = 0.92f
+        const val PROGRESS_TICK_MILLIS = 120L
+        const val DEFAULT_GPU_LOAD_MILLIS = 12_000L
+        const val DEFAULT_CPU_LOAD_MILLIS = 25_000L
         const val SYSTEM_PROMPT =
             "你是 LocalAgent，一个完全运行在 Android 手机本地的助手。回答准确、简洁，默认使用中文。"
     }

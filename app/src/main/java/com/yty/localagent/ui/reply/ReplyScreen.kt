@@ -19,6 +19,8 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -45,12 +47,15 @@ import com.yty.localagent.R
 import com.yty.localagent.data.db.SendLogRepository
 import com.yty.localagent.data.sms.SmsPermissions
 import com.yty.localagent.domain.reply.ReplyTone
+import com.yty.localagent.ui.components.AppIcons
+import com.yty.localagent.ui.components.ModelStatusStrip
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ReplyScreen(
     threadId: String,
     onBack: () -> Unit,
+    onOpenSettings: () -> Unit,
     viewModel: ReplyViewModel = viewModel(),
 ) {
     val state by viewModel.ui.collectAsStateWithLifecycle()
@@ -74,8 +79,11 @@ fun ReplyScreen(
             TopAppBar(
                 title = { Text(stringResource(R.string.reply_title)) },
                 navigationIcon = {
-                    TextButton(onClick = onBack) {
-                        Text(stringResource(R.string.action_back))
+                    IconButton(onClick = onBack) {
+                        Icon(
+                            imageVector = AppIcons.Back,
+                            contentDescription = stringResource(R.string.action_back),
+                        )
                     }
                 },
             )
@@ -108,6 +116,15 @@ fun ReplyScreen(
                 state.message?.let { message ->
                     ReplyMessageCard(message, viewModel::dismissMessage)
                 }
+
+                ModelStatusStrip(
+                    llm = state.llm,
+                    selectedModelName = state.selectedModelName,
+                    selectionLoaded = state.selectionLoaded,
+                    featureLabel = stringResource(R.string.feature_sms_reply),
+                    onLoad = viewModel::loadModel,
+                    onOpenSettings = onOpenSettings,
+                )
 
                 ContactCard(state)
 

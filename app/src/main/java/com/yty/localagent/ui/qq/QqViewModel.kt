@@ -12,6 +12,7 @@ import com.yty.localagent.data.qq.QqSettingsStore
 import com.yty.localagent.domain.qq.QqConversationSummary
 import com.yty.localagent.domain.qq.QqPrompt
 import com.yty.localagent.service.QqBotService
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -87,6 +88,15 @@ class QqViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             llm.state.collect { state ->
                 _ui.update { it.copy(llm = state) }
+                // 模型刚就绪时清掉上一次「未加载/模型不可用」的旧状态，避免状态卡残留误导。
+                if (state is LlmState.Ready && container.qqStatus.status.value.modelError != null) {
+                    container.qqStatus.update { it.copy(modelError = null) }
+                }
+            }
+        }
+        viewModelScope.launch {
+            modelStore.selected.collect { model ->
+                _ui.update { it.copy(selectedModelName = model?.name) }
             }
         }
         viewModelScope.launch {
@@ -116,6 +126,23 @@ class QqViewModel(application: Application) : AndroidViewModel(application) {
 
     fun updateAppId(value: String) {
         _ui.update { it.copy(appIdInput = value, error = null, message = null) }
+    }
+
+    /** 用户点击模型状态条的「加载模型」。QQ 运行时不会自己加载或重试加载。 */
+    fun loadModel() {
+        val model = modelStore.selectedModel() ?: run {
+            _ui.update { it.copy(error = app.getString(R.string.qq_error_no_model)) }
+            return
+        }
+        container.appScope.launch {
+            try {
+                llm.load(model)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _ui.update { it.copy(error = e.message.orEmpty()) }
+            }
+        }
     }
 
     fun updateSecret(value: String) {
@@ -213,6 +240,10 @@ class QqViewModel(application: Application) : AndroidViewModel(application) {
         }
         if (secret.isEmpty() && !state.hasSecret) {
             _ui.update { it.copy(error = app.getString(R.string.qq_error_no_secret)) }
+            return
+        }
+        if (state.llm !is LlmState.Ready) {
+            _ui.update { it.copy(error = app.getString(R.string.qq_need_model_loaded)) }
             return
         }
         _ui.update { it.copy(error = null, message = null) }

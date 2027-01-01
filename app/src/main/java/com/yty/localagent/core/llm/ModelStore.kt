@@ -12,6 +12,9 @@ import java.io.IOException
 import java.security.MessageDigest
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 
 /**
@@ -56,6 +59,10 @@ class ModelStore(context: Context) {
 
     val modelsDir: File = File(appContext.filesDir, MODELS_DIR).apply { mkdirs() }
 
+    /** 供 UI 观察「当前选中的模型」；切模型后所有页面的模型状态条会立即刷新。 */
+    private val _selected = MutableStateFlow(readSelected())
+    val selected: StateFlow<ModelFile?> = _selected.asStateFlow()
+
     fun listModels(): List<ModelFile> =
         modelsDir.listFiles()
             ?.asSequence()
@@ -67,13 +74,22 @@ class ModelStore(context: Context) {
 
     /** 上次选中的模型；文件被删掉时返回 null，让 UI 重新选。 */
     fun selectedModel(): ModelFile? {
-        val path = prefs.getString(KEY_SELECTED, null) ?: return null
-        val file = File(path)
-        return if (file.isFile) ModelFile(file) else null
+        val current = _selected.value ?: return null
+        if (current.file.isFile) return current
+        // 文件被外部删掉了；清掉内存里的选择，避免 UI 继续显示一个不存在的模型。
+        _selected.value = null
+        return null
     }
 
     fun select(model: ModelFile) {
         prefs.edit().putString(KEY_SELECTED, model.path).apply()
+        _selected.value = model
+    }
+
+    private fun readSelected(): ModelFile? {
+        val path = prefs.getString(KEY_SELECTED, null) ?: return null
+        val file = File(path)
+        return if (file.isFile) ModelFile(file) else null
     }
 
     /**

@@ -7,7 +7,6 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.yty.localagent.LocalAgentApplication
 import com.yty.localagent.R
-import com.yty.localagent.core.llm.BackendKind
 import com.yty.localagent.core.llm.LlmState
 import com.yty.localagent.data.db.GmailMessageEntity
 import com.yty.localagent.data.gmail.GmailApiException
@@ -73,6 +72,8 @@ data class GmailUiState(
     val syncing: Boolean = false,
     val opened: GmailMessageEntity? = null,
     val llm: LlmState = LlmState.Idle,
+    val selectedModelName: String? = null,
+    val selectionLoaded: Boolean = false,
     val info: GmailUiMessage? = null,
     val error: GmailUiMessage? = null,
     val clientId: String = GmailOAuthConfig.clientId,
@@ -181,6 +182,13 @@ class GmailViewModel(application: Application) : AndroidViewModel(application) {
         }
         viewModelScope.launch {
             localLlm.state.collect { state -> _ui.update { it.copy(llm = state) } }
+        }
+        viewModelScope.launch {
+            modelStore.selected.collect { model ->
+                _ui.update {
+                    it.copy(selectedModelName = model?.name, selectionLoaded = true)
+                }
+            }
         }
         viewModelScope.launch {
             auth.state.collect { state ->
@@ -1120,37 +1128,46 @@ class GmailViewModel(application: Application) : AndroidViewModel(application) {
     private suspend fun resolveEmailCandidates(query: String): List<RecipientCandidate> =
         recipientRepository.resolve(query).filter { MailAddressParser.isEmail(it.address) }
 
-    private suspend fun ensureModel(): Boolean {
+    /**
+     * 这里只检查模型是否就绪，不自动加载。未加载时把提示交给页面顶部状态条，
+     * 用户点「加载模型」后才真正触发加载。
+     */
+    private fun ensureModel(): Boolean {
         (localLlm.state.value as? LlmState.Ready)?.let { return true }
-        val model = modelStore.selectedModel()
-        if (model == null) {
+        if (localLlm.state.value is LlmState.Loading) {
+            _ui.update {
+                it.copy(info = GmailUiMessage(getString(R.string.gmail_model_loading), false))
+            }
+        } else {
             _ui.update {
                 it.copy(error = GmailUiMessage(getString(R.string.gmail_no_model), true))
             }
-            return false
         }
-        _ui.update {
-            it.copy(info = GmailUiMessage(getString(R.string.gmail_model_loading), false))
+        return false
+    }
+
+    /** 用户点击模型状态条的「加载模型」。 */
+    fun loadModel() {
+        val model = modelStore.selectedModel() ?: run {
+            _ui.update {
+                it.copy(error = GmailUiMessage(getString(R.string.gmail_no_model), true))
+            }
+            return
         }
-        localLlm.load(model, BackendKind.GPU)
-        return when (val state = localLlm.state.value) {
-            is LlmState.Ready -> true
-            is LlmState.Failed -> {
+        container.appScope.launch {
+            try {
+                localLlm.load(model)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
                 _ui.update {
                     it.copy(
                         error = GmailUiMessage(
-                            getString(R.string.gmail_model_failed, state.message),
+                            getString(R.string.gmail_model_failed, e.message.orEmpty()),
                             true,
                         ),
                     )
                 }
-                false
-            }
-            else -> {
-                _ui.update {
-                    it.copy(error = GmailUiMessage(getString(R.string.gmail_model_failed, ""), true))
-                }
-                false
             }
         }
     }

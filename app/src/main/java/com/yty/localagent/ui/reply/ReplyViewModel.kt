@@ -6,7 +6,6 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.yty.localagent.LocalAgentApplication
 import com.yty.localagent.R
-import com.yty.localagent.core.llm.BackendKind
 import com.yty.localagent.core.llm.LlmState
 import com.yty.localagent.data.db.MessageEntity
 import com.yty.localagent.data.db.SendLogEntity
@@ -45,6 +44,9 @@ data class ReplyUiState(
     val sendLog: SendLogEntity? = null,
     val loaded: Boolean = false,
     val message: ReplyMessage? = null,
+    val llm: LlmState = LlmState.Idle,
+    val selectedModelName: String? = null,
+    val selectionLoaded: Boolean = false,
 ) {
     val draft: String get() = drafts[tone.wire].orEmpty()
 
@@ -80,6 +82,16 @@ class ReplyViewModel(application: Application) : AndroidViewModel(application) {
 
     init {
         refreshPermissions()
+        viewModelScope.launch {
+            localLlm.state.collect { state -> _ui.update { it.copy(llm = state) } }
+        }
+        viewModelScope.launch {
+            modelStore.selected.collect { model ->
+                _ui.update {
+                    it.copy(selectedModelName = model?.name, selectionLoaded = true)
+                }
+            }
+        }
     }
 
     fun load(threadId: String) {
@@ -346,40 +358,32 @@ class ReplyViewModel(application: Application) : AndroidViewModel(application) {
         _ui.update { it.copy(message = null) }
     }
 
-    private suspend fun ensureModelForReply(): String? {
+    private fun ensureModelForReply(): String? {
         (localLlm.state.value as? LlmState.Ready)?.let { return it.modelName }
+        _ui.update { it.copy(message = ReplyMessage(getString(R.string.reply_no_model), true)) }
+        return null
+    }
 
-        val model = modelStore.selectedModel()
-        if (model == null) {
+    /** 用户点击模型状态条的「加载模型」。 */
+    fun loadModel() {
+        val model = modelStore.selectedModel() ?: run {
             _ui.update { it.copy(message = ReplyMessage(getString(R.string.reply_no_model), true)) }
-            return null
+            return
         }
-
-        localLlm.load(model, BackendKind.GPU)
-        return when (val state = localLlm.state.value) {
-            is LlmState.Ready -> state.modelName
-            is LlmState.Failed -> {
+        container.appScope.launch {
+            try {
+                localLlm.load(model)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
                 _ui.update {
                     it.copy(
                         message = ReplyMessage(
-                            getString(R.string.reply_model_failed, state.message),
+                            getString(R.string.reply_model_failed, e.message.orEmpty()),
                             true,
                         ),
-                        generating = false,
-                        revising = false,
                     )
                 }
-                null
-            }
-            else -> {
-                _ui.update {
-                    it.copy(
-                        message = ReplyMessage(getString(R.string.reply_model_failed, ""), true),
-                        generating = false,
-                        revising = false,
-                    )
-                }
-                null
             }
         }
     }

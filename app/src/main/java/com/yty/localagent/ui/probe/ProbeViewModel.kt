@@ -9,11 +9,13 @@ import com.yty.localagent.R
 import com.yty.localagent.core.llm.BackendKind
 import com.yty.localagent.core.llm.GenerationStats
 import com.yty.localagent.core.llm.ImportFailure
+import com.yty.localagent.core.llm.LlmLimits
 import com.yty.localagent.core.llm.LlmState
 import com.yty.localagent.core.llm.LlmToolResult
 import com.yty.localagent.core.llm.ModelFile
 import com.yty.localagent.core.llm.ModelImportException
 import com.yty.localagent.core.llm.ModelInspection
+import com.yty.localagent.core.settings.ThemeMode
 import com.google.ai.edge.litertlm.OpenApiTool
 import com.google.ai.edge.litertlm.tool
 import com.google.gson.JsonObject
@@ -42,6 +44,8 @@ data class ProbeUiState(
     val verifying: Boolean = false,
     val llm: LlmState = LlmState.Idle,
     val backend: BackendKind = BackendKind.GPU,
+    val contextTokens: Int = LlmLimits.DEFAULT_CONTEXT_TOKENS,
+    val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val prompt: String = "",
     val output: String = "",
     val generating: Boolean = false,
@@ -71,6 +75,7 @@ class ProbeViewModel(application: Application) : AndroidViewModel(application) {
     private val container = (application as LocalAgentApplication).container
     private val store = container.modelStore
     private val llm = container.localLlm
+    private val settings = container.appSettings
 
     private val _ui = MutableStateFlow(
         ProbeUiState(prompt = application.getString(R.string.probe_default_prompt)),
@@ -86,6 +91,15 @@ class ProbeViewModel(application: Application) : AndroidViewModel(application) {
         }
         viewModelScope.launch {
             llm.isGenerating.collect { generating -> _ui.update { it.copy(generating = generating) } }
+        }
+        viewModelScope.launch {
+            settings.backend.collect { backend -> _ui.update { it.copy(backend = backend) } }
+        }
+        viewModelScope.launch {
+            settings.contextTokens.collect { tokens -> _ui.update { it.copy(contextTokens = tokens) } }
+        }
+        viewModelScope.launch {
+            settings.themeMode.collect { mode -> _ui.update { it.copy(themeMode = mode) } }
         }
         viewModelScope.launch { restoreSelection() }
     }
@@ -175,7 +189,21 @@ class ProbeViewModel(application: Application) : AndroidViewModel(application) {
             _ui.update { it.copy(message = ProbeMessage(getString(R.string.probe_release_first), true)) }
             return
         }
-        _ui.update { it.copy(backend = backend) }
+        settings.setBackend(backend)
+    }
+
+    /** 上下文长度只在未加载模型时可改，避免和正在运行的引擎配置不一致。 */
+    fun setContextTokens(tokens: Int) {
+        val current = _ui.value.llm
+        if (current is LlmState.Ready || current is LlmState.Loading) {
+            _ui.update { it.copy(message = ProbeMessage(getString(R.string.probe_release_first), true)) }
+            return
+        }
+        settings.setContextTokens(tokens)
+    }
+
+    fun setThemeMode(mode: ThemeMode) {
+        settings.setThemeMode(mode)
     }
 
     fun setPrompt(prompt: String) {
@@ -189,12 +217,28 @@ class ProbeViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
         if (!state.canLoad) return
-        viewModelScope.launch { llm.load(model, state.backend) }
+        // 加载可能十来秒；放进程级 scope，切走页面也不会把正在初始化的引擎协程取消掉。
+        container.appScope.launch {
+            try {
+                llm.load(model)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _ui.update {
+                    it.copy(
+                        message = ProbeMessage(
+                            getString(R.string.probe_status_failed, e.message.orEmpty()),
+                            true,
+                        ),
+                    )
+                }
+            }
+        }
     }
 
     fun release() {
         if (_ui.value.generating || _ui.value.toolTesting) return
-        viewModelScope.launch { llm.release() }
+        container.appScope.launch { llm.release() }
     }
 
     fun generate() {
@@ -365,7 +409,11 @@ class ProbeViewModel(application: Application) : AndroidViewModel(application) {
     private suspend fun restoreSelection() {
         val (models, selected) = withContext(Dispatchers.IO) {
             val available = store.listModels()
-            available to (store.selectedModel() ?: available.firstOrNull())
+            // 有模型但还没选过时默认选中最新的文件并落盘，这样进入 App 的询问弹窗和各页状态条
+            // 都能看到一致的选择。用户仍可在本页切换。
+            val current = store.selectedModel()
+                ?: available.firstOrNull()?.also { store.select(it) }
+            available to current
         }
         _ui.update { it.copy(models = models, selected = selected) }
         if (selected != null) {
@@ -410,7 +458,8 @@ class ProbeViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private fun getString(resId: Int): String = getApplication<Application>().getString(resId)
+    private fun getString(resId: Int, vararg args: Any): String =
+        getApplication<Application>().getString(resId, *args)
 
     private companion object {
         const val MAX_PROBE_TOOL_ROUNDS = 3

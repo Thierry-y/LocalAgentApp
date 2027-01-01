@@ -10,6 +10,8 @@ import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -33,6 +35,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -60,6 +63,7 @@ import com.yty.localagent.domain.chat.ChatRole
 import com.yty.localagent.domain.qq.QqConversationSummary
 import com.yty.localagent.domain.qq.QqPrompt
 import com.yty.localagent.domain.qq.QqScene
+import com.yty.localagent.ui.components.ModelStatusStrip
 import java.text.DateFormat
 import java.util.Date
 
@@ -67,6 +71,7 @@ import java.util.Date
 @Composable
 fun QqScreen(
     onBack: () -> Unit,
+    onOpenSettings: () -> Unit,
     viewModel: QqViewModel = viewModel(),
 ) {
     val state by viewModel.ui.collectAsStateWithLifecycle()
@@ -85,6 +90,8 @@ fun QqScreen(
         notificationsAllowed = NotificationManagerCompat.from(context).areNotificationsEnabled()
     }
 
+    // 底部导航切回 QQ 页时也检查一次服务状态/模型选择。
+    LaunchedEffect(Unit) { viewModel.refresh() }
     LifecycleResumeEffect(Unit) {
         viewModel.refresh()
         notificationsAllowed = NotificationManagerCompat.from(context).areNotificationsEnabled()
@@ -97,14 +104,11 @@ fun QqScreen(
 
     Scaffold(
         modifier = Modifier.fillMaxSize(),
+        // 底部导航由 App 外壳统一处理；这里只避让输入法，不重复加系统导航栏 inset。
+        contentWindowInsets = WindowInsets.ime,
         topBar = {
             TopAppBar(
                 title = { Text(stringResource(R.string.qq_title)) },
-                navigationIcon = {
-                    TextButton(onClick = onBack) {
-                        Text(stringResource(R.string.action_back))
-                    }
-                },
             )
         },
     ) { innerPadding ->
@@ -128,6 +132,16 @@ fun QqScreen(
                     )
                 }
             }
+            item {
+                ModelStatusStrip(
+                    llm = state.llm,
+                    selectedModelName = state.selectedModelName,
+                    featureLabel = stringResource(R.string.feature_qq),
+                    onLoad = viewModel::loadModel,
+                    onOpenSettings = onOpenSettings,
+                )
+            }
+            item { ModelCard(state = state) }
             item {
                 CredentialsCard(
                     state = state,
@@ -172,7 +186,6 @@ fun QqScreen(
             item {
                 RateCard(state = state, onChange = viewModel::changeLimit)
             }
-            item { ModelCard(state = state) }
             item {
                 StatusCard(
                     state = state,

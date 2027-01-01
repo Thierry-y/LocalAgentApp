@@ -76,7 +76,6 @@ class QqBotService : Service() {
             repository = container.qqRepository,
             imageStore = container.chatImageStore,
             localLlm = container.localLlm,
-            modelStore = container.modelStore,
             statusStore = container.qqStatus,
         )
         runtime = rt

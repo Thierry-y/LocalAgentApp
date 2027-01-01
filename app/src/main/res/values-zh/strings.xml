@@ -1,7 +1,7 @@
 <resources>
     <string name="app_name">LocalAgent</string>
 
-    <string name="probe_title">LocalAgent · M0 探针</string>
+    <string name="probe_title">设置</string>
     <string name="probe_model_section">模型</string>
     <string name="probe_no_model">还没有模型文件。导入一个 .litertlm 文件开始。</string>
     <string name="probe_model_hint">也可以把 .litertlm adb push 到应用私有目录 files/models/，然后重新打开本页。</string>
@@ -116,7 +116,7 @@
 
     <string name="summary_section_title">AI 会话摘要</string>
     <string name="summary_pending">待摘要 %1$d 个会话</string>
-    <string name="summary_action_body">只总结最后一条来自对方、尚未回复的会话；每次最多 8 个会话，需要时自动加载探针页选中的模型。</string>
+    <string name="summary_action_body">只总结最后一条来自对方、尚未回复的会话；每次最多 8 个会话。需要先加载本地模型，可在上方模型状态条点击「加载模型」。</string>
     <string name="summary_generate">生成摘要</string>
     <string name="summary_cancel">取消</string>
     <string name="summary_progress">正在摘要 %1$d / %2$d…</string>
@@ -125,7 +125,7 @@
     <string name="summary_cancelled">摘要已取消。</string>
     <string name="summary_cancelling">当前批次结束后停止…</string>
     <string name="summary_none_pending">没有待摘要的未回复会话。</string>
-    <string name="summary_no_model">请先在模型探针页导入并选择模型。</string>
+    <string name="summary_no_model">需要先加载模型，请点击上方「加载模型」。</string>
     <string name="summary_model_failed">模型加载失败：%1$s</string>
     <string name="summary_failed">摘要失败。</string>
     <string name="summary_all_done">所有未回复会话都已摘要。</string>
@@ -182,7 +182,7 @@
     <string name="reply_cancel">取消</string>
     <string name="reply_need_send_permission">发送短信需要 SEND_SMS 权限。</string>
     <string name="reply_request_permission">请求短信权限</string>
-    <string name="reply_no_model">请先在模型探针页导入并选择模型。</string>
+    <string name="reply_no_model">需要先加载模型，请点击上方「加载模型」。</string>
     <string name="reply_model_failed">模型加载失败：%1$s</string>
     <string name="reply_generate_failed">生成草稿失败。%1$s</string>
     <string name="reply_revise_failed">修改草稿失败。%1$s</string>
@@ -268,7 +268,7 @@
     <string name="gmail_confirm_send">发送</string>
     <string name="gmail_need_recipient">请先选择候选人或输入完整邮箱地址。</string>
     <string name="gmail_need_body">请先写或生成邮件正文。</string>
-    <string name="gmail_no_model">请先在模型探针页导入并选择模型。</string>
+    <string name="gmail_no_model">需要先加载模型，请点击上方「加载模型」。</string>
     <string name="gmail_model_loading">正在加载本地模型…</string>
     <string name="gmail_model_failed">模型加载失败：%1$s</string>
     <string name="gmail_error">Gmail 出错：%1$s</string>
@@ -340,7 +340,7 @@
     <string name="chat_model_loading">正在加载模型…</string>
     <string name="chat_model_failed">模型加载失败：%1$s</string>
     <string name="chat_model_retry">重试</string>
-    <string name="chat_no_model">还没有选择模型。去模型页导入或选择。</string>
+    <string name="chat_no_model">还没有选择模型。请到「设置」里选择或导入。</string>
     <string name="chat_open_model_page">模型页</string>
     <string name="chat_vision_on">支持图片</string>
     <string name="chat_vision_off">仅文本</string>
@@ -437,7 +437,7 @@
     <string name="qq_model_title">模型</string>
     <string name="qq_model_selected">当前选择：%1$s</string>
     <string name="qq_model_none">尚未选择模型，请先去模型页选择。</string>
-    <string name="qq_model_idle">未加载（服务启动或收到消息时会加载）。</string>
+    <string name="qq_model_idle">未加载（点击上方「加载模型」后才会回复）。</string>
     <string name="qq_model_loading">正在加载 %1$s…</string>
     <string name="qq_model_ready">就绪：%1$s（%2$s）</string>
     <string name="qq_model_failed">失败：%1$s</string>
@@ -492,4 +492,57 @@
     <string name="qq_cleared">QQ 历史已清除。</string>
     <string name="qq_battery_hint">为了保证后台稳定回复，请在系统设置里允许自启动并关闭电池优化。常驻连接和 Gemma4 会带来明显的电量和内存开销。</string>
     <string name="qq_privacy_note">QQ 消息需要经过腾讯服务器才能到达机器人。QQ 侧用户永远不能使用短信、Gmail、联系人和邮件 Agent 工具。</string>
+
+    <!-- 外观 / 导航 / 手动加载模型 -->
+    <string name="settings_title">设置</string>
+    <string name="settings_appearance_title">外观</string>
+    <string name="settings_appearance_hint">选择后立即生效，并会记住在这台设备上。</string>
+    <string name="settings_theme_system">跟随系统</string>
+    <string name="settings_theme_light">浅色</string>
+    <string name="settings_theme_dark">深色</string>
+    <string name="settings_load_title">加载</string>
+    <string name="settings_context_title">上下文长度</string>
+    <string name="settings_context_limited">当前模型最多支持 %1$d tokens。</string>
+    <string name="settings_context_hint">越长越能记住历史，但也更占内存。4096 是当前真机验证值。</string>
+    <string name="settings_context_option">%1$d tokens</string>
+    <string name="settings_backend_hint">GPU 加载更快；GPU 不可用时会自动降级到 CPU。</string>
+    <string name="settings_locked_hint">模型已加载，请先释放再修改后端和上下文长度。</string>
+    <string name="settings_probe_section">生成测试</string>
+    <string name="nav_inbox">短信</string>
+    <string name="nav_chat">对话</string>
+    <string name="nav_gmail">邮件</string>
+    <string name="nav_qq">QQ</string>
+    <string name="nav_settings">设置</string>
+    <string name="model_status_no_model">尚未选择模型</string>
+    <string name="model_status_idle">模型未加载</string>
+    <string name="model_required_for">使用%1$s前需要先加载本地模型</string>
+    <string name="model_status_open_settings">模型设置</string>
+    <string name="model_status_load">加载模型</string>
+    <string name="model_status_loading">正在加载 %1$s…</string>
+    <string name="model_status_percent">%1$d%%</string>
+    <string name="model_phase_preparing">准备中…</string>
+    <string name="model_phase_loading">正在加载模型权重到内存…</string>
+    <string name="model_status_ready">模型已就绪：%1$s · %2$s · %3$d tokens</string>
+    <string name="model_status_failed">模型加载失败：%1$s</string>
+    <string name="model_status_retry">重试</string>
+    <string name="feature_sms_summary">短信摘要</string>
+    <string name="feature_sms_reply">回复草稿</string>
+    <string name="feature_gmail">邮件功能</string>
+    <string name="feature_qq">QQ 机器人</string>
+    <string name="feature_chat">AI 对话</string>
+    <string name="entry_model_title">加载本地模型？</string>
+    <string name="entry_model_body">已选择 %1$s。加载后即可在短信、邮件、QQ 和 AI 对话中使用；加载可能需要十几秒。</string>
+    <string name="entry_model_load">加载</string>
+    <string name="entry_model_later">稍后</string>
+    <string name="entry_no_model_title">还没有选择模型</string>
+    <string name="entry_no_model_body">先在「设置」里导入并选择 .litertlm 模型，之后就可以在短信、邮件、QQ 和 AI 对话中使用本地推理。</string>
+    <string name="entry_model_settings">去设置</string>
+    <string name="entry_model_loading">正在加载 %1$s…</string>
+    <string name="entry_model_background">后台加载</string>
+    <string name="entry_model_close">关闭</string>
+    <string name="entry_model_retry">重试</string>
+    <string name="entry_model_ready">模型已就绪</string>
+    <string name="entry_model_start">开始使用</string>
+    <string name="qq_model_load">加载模型</string>
+    <string name="qq_need_model_loaded">QQ 机器人需要先加载模型，请先在模型卡片点击「加载模型」。</string>
 </resources>

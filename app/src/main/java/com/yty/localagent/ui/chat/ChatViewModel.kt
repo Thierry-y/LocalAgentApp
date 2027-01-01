@@ -6,7 +6,6 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.yty.localagent.LocalAgentApplication
 import com.yty.localagent.R
-import com.yty.localagent.core.llm.BackendKind
 import com.yty.localagent.core.llm.ChatLimits
 import com.yty.localagent.core.llm.ChatSessionNotActiveException
 import com.yty.localagent.core.llm.LlmBusyException
@@ -96,7 +95,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     private var conversationLoadJob: Job? = null
     private var modelLoadJob: Job? = null
     private var generationJob: Job? = null
-    private var screenActive = false
 
     /** 当前 LocalLlm 里的聊天会话；会话被其它功能关闭后这里会清空并触发重建。 */
     private var activeSessionId: Long? = null
@@ -140,22 +138,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         if (state !is LlmState.Ready) {
             forgetActiveSessionWithoutClosing()
         }
-        if (state is LlmState.Idle) {
-            // 模型页释放过程中返回聊天页时，onScreenEntered 可能还看到旧的 Ready；
-            // 等真的变成 Idle 后再尝试自动加载一次。
-            maybeAutoLoadModel()
-        }
-    }
-
-    private fun maybeAutoLoadModel() {
-        if (!screenActive) return
-        if (llm.state.value !is LlmState.Idle) return
-        if (modelLoadJob?.isActive == true) return
-        viewModelScope.launch {
-            refreshSelectedModel()
-            val selected = withContext(Dispatchers.IO) { modelStore.selectedModel() } ?: return@launch
-            if (screenActive && llm.state.value is LlmState.Idle) loadModel(selected)
-        }
+        // 模型不再自动加载；未加载时由顶部模型状态条提示并让用户点击「加载模型」。
     }
 
     private suspend fun refreshSelectedModel() {
@@ -165,9 +148,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun loadModel(model: ModelFile) {
         if (modelLoadJob?.isActive == true) return
-        modelLoadJob = viewModelScope.launch {
+        // 放进程级 scope：加载中切换底部导航不应取消正在初始化的引擎协程。
+        modelLoadJob = container.appScope.launch {
             try {
-                llm.load(model, BackendKind.GPU)
+                llm.load(model)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: LlmBusyException) {
@@ -179,12 +163,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun onScreenEntered() {
-        screenActive = true
         _ui.update { it.copy(error = null) }
-        viewModelScope.launch {
-            refreshSelectedModel()
-            maybeAutoLoadModel()
-        }
+        viewModelScope.launch { refreshSelectedModel() }
     }
 
     /**
@@ -192,7 +172,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
      * 返回聊天页时缓存不在了，下一轮会从数据库重建上下文。
      */
     fun onScreenLeft() {
-        screenActive = false
         stopRequested = true
         val session = activeSessionId
         val job = generationJob
@@ -661,7 +640,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             priorMessages = prior,
             incomingText = incomingText,
             incomingImagePaths = incomingImages,
-            maxContextTokens = LlmLimits.MAX_CONTEXT_TOKENS,
+            maxContextTokens = contextLimitTokens(),
             maxOutputTokens = ChatLimits.MAX_OUTPUT_TOKENS,
             overheadTokens = systemPromptOverhead(),
             maxImagesInContext = LlmLimits.MAX_NUM_IMAGES,
@@ -1008,6 +987,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /** 当前实际可用的上下文长度：优先用已加载引擎的实际值，否则用设置值。 */
+    private fun contextLimitTokens(): Int =
+        (llm.state.value as? LlmState.Ready)?.contextTokens
+            ?: container.appSettings.contextTokens.value
+
     private fun systemPromptOverhead(): Int = maxOf(
         ChatContextPlanner.estimateTokens(ChatPrompt.system(false)),
         ChatContextPlanner.estimateTokens(ChatPrompt.system(true)),
@@ -1019,7 +1003,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             ChatContextPlanner.MESSAGE_OVERHEAD_TOKENS +
             images.size * ChatContextPlanner.IMAGE_TOKEN_ESTIMATE
         return incoming + systemPromptOverhead() + ChatLimits.MAX_OUTPUT_TOKENS <=
-            LlmLimits.MAX_CONTEXT_TOKENS
+            contextLimitTokens()
     }
 
     private fun exceedsContextBudget(text: String, images: List<String>): Boolean {
@@ -1028,7 +1012,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             ChatContextPlanner.MESSAGE_OVERHEAD_TOKENS +
             images.size * ChatContextPlanner.IMAGE_TOKEN_ESTIMATE
         return used + incoming + ChatLimits.MAX_OUTPUT_TOKENS + CONTEXT_SAFETY_TOKENS >
-            LlmLimits.MAX_CONTEXT_TOKENS
+            contextLimitTokens()
     }
 
     private fun errorText(e: Throwable): String = getString(

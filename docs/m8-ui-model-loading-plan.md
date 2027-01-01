@@ -1,0 +1,97 @@
+# M8：界面美化 + 模型手动加载 + 日/夜主题
+
+> 状态：代码完成；`:app:assembleDebug`、`:app:testDebugUnitTest`、`:app:lintDebug` 通过，等待真机验收。
+> 回滚锚点：`pre-m8-ui`（改前 HEAD 在远端）。
+
+## 1. 本次目标
+
+1. 全 App 视觉统一：品牌色（浅色/深色两套）、圆角卡片、底部导航、状态条与设置页重做。
+2. 模型改为用户手动加载：进入 App 时询问一次（「加载」/「稍后」）；设置页可改模型、后端、上下文长度后加载；各功能页缺模型时提示并可一键加载。
+3. 加载进度：加载状态带阶段与进度条（估算值）。
+4. 外观：跟随系统 / 浅色 / 深色，持久化并即时生效。
+
+## 2. 设计要点
+
+### 2.1 全局设置（`core/settings/AppSettingsStore.kt`）
+
+- `themeMode`：`SYSTEM` / `LIGHT` / `DARK`，存 SharedPreferences。
+- `backend`：`GPU` / `CPU`，默认 GPU。
+- `contextTokens`：`2048 / 4096 / 8192` 三档，默认 4096（真机已验证），非法值回落到 4096。
+- 记录每个「模型 + 后端」上次成功加载耗时，只用于进度条估算，不是精确值。
+
+### 2.2 不再自动加载
+
+- 删除聊天、短信摘要、回复、Gmail、QQ 服务启动/收消息时的自动 `llm.load` 调用；QQ 运行时只检查状态，未加载时跳过该轮消息并标记 `MODEL_UNAVAILABLE`。
+- 唯一加载入口：
+  1. 启动时的询问弹窗（`RootViewModel` + `MainActivity`）；
+  2. 设置页的「加载模型」；
+  3. 各功能页顶部 `ModelStatusStrip` 的「加载模型」。
+- 未加载时功能动作（摘要/起草/邮件生成/QQ 开关）只提示「需要先加载模型」，不再偷偷加载。
+- 启用 QQ 机器人时要求模型已 `Ready`；若服务已常驻但模型未加载，QQ 页状态条会提示加载，加载后下一轮消息自动可用。
+
+### 2.3 加载状态与进度
+
+- `LlmState.Loading(modelName, backend, phase, progress)`：`PREPARING` → `LOADING`；进度 0–1。
+- LiteRT-LM 0.20.1 的 `Engine.initialize()` 是阻塞调用，没有原生进度回调；这里按上次加载耗时用 `1 - e^(-t/估计耗时)` 做平滑估算，到 0.92 封顶，Ready 后切完成。不要把它当精确百分比。
+- 加载任务在进程级 `appScope` 启动，切页/转屏不会取消；取消协程仍会走 LocalLlm 的清理路径（关闭半初始化 Engine 并回到 Idle）。
+
+### 2.4 上下文长度
+
+- `LocalLlm` 读取 `AppSettingsStore.contextTokens`，按模型 `maxContextTokens()` 截断后传给 `EngineConfig(maxNumTokens = ...)`；实际值写入 `LlmState.Ready.contextTokens`。
+- `ChatViewModel` 的 `ChatContextPlanner` 预算与 QQ 的上下文预算改用实际上下文长度；聊天输入框下方用量分母也改用实际值。
+- 设置页在模型加载中/已加载时锁定后端与上下文长度，释放后才能改。
+
+### 2.5 主题与导航
+
+- `LocalAgentTheme(themeMode)` 使用自定义浅色/深色 scheme，不再用 Android 12 动态取色；`SideEffect` 同步状态栏/导航栏图标明暗。
+- `M3` typography 只微调标题字重；`Shapes` 统一圆角。
+- 底部导航：短信 / 对话 / 邮件 / QQ / 设置（`AppBottomBar` + `AppIcons`）。聊天、Gmail、QQ 不再从收件箱顶部文字按钮进入。
+- 键盘弹出时隐藏底部导航；带输入框的页面用 `WindowInsets.ime` 避让；聊天页保留自己的 `imePadding()`。外层 Scaffold 与各内层 Scaffold 的 inset 已按这个约定处理，避免重复加导航栏高度。
+
+### 2.6 功能页模型状态条（`ui/components/ModelStatusStrip.kt`）
+
+- 就绪：一行显示模型 / 后端 / 上下文；
+- 空闲：提示「使用 XX 前需要先加载本地模型」，给「加载模型」；
+- 加载中：进度条 + 百分比 + 阶段；
+- 失败：错误 + 重试 / 模型设置；
+- 未选模型：给「模型设置」。
+
+## 3. 主要文件
+
+- 新增：`core/settings/AppSettingsStore.kt`、`ui/RootViewModel.kt`、`ui/AppShell.kt`、`ui/components/AppIcons.kt`、`ui/components/ModelStatusStrip.kt`。
+- 改：`ui/theme/*`、`core/llm/LlmState.kt`、`core/llm/LocalLlm.kt`、`core/llm/LlmLimits.kt`、`core/llm/ModelStore.kt`、`LocalAgentApplication.kt`、`MainActivity.kt`、`ui/probe/*`（变成「设置」页）、`ui/{chat,inbox,reply,gmail,qq}/*`、`data/qq/QqBotRuntime.kt`、`service/QqBotService.kt`、`res/values*/strings.xml`。
+- 未改：模型文件仍只放应用私有目录；没有新增依赖；没有把模型/凭据写进仓库。
+
+## 4. 验证
+
+### 4.1 已做（Agent）
+
+```bash
+GRADLE_USER_HOME="$PWD/.gradle-home" ANDROID_USER_HOME="$PWD/.android-home" \
+  XDG_DATA_HOME="$PWD/build/xdg-data" \
+  ./gradlew :app:assembleDebug :app:testDebugUnitTest :app:lintDebug
+```
+
+构建、236 个 JVM 单测、lint 通过（0 失败）。
+
+### 4.2 需要真机验收
+
+1. 冷启动且已选模型、未加载：应先弹「加载本地模型？」；点「稍后」后进入任何页面都不自动加载，设置页/各页状态条仍可手动加载。
+2. 检查启动弹窗点「加载」：弹窗内进度条从准备到加载推进；完成显示 Ready，其他页面状态条同步；切走页面加载不中断。
+3. 设置页：切换跟随系统/浅色/深色立即生效、重启保留；后端 GPU/CPU 与上下文 2048/4096/8192 只有在未加载时可改；加载中/已加载时提示先释放。
+4. 逐页验证缺模型提示与一键加载：短信摘要、短信回复、Gmail（普通/Agent/写信）、QQ、AI 对话。
+5. QQ：模型未加载时不能开启机器人；已在运行的服务在模型被释放后收到消息应跳过并显示模型不可用，而不是自己偷偷加载。
+6. 底部导航/Insets：五个 Tab 切换；键盘弹出时底部导航隐藏、输入框不被遮挡；短信/邮件/QQ 页面在键盘打开后能滚到输入框；聊天页发送按钮贴着键盘。
+7. 主题/系统栏：浅色/深色切换后状态栏、导航栏图标对比度正常；卡片、状态条、设置页、聊天输入框在两种主题下都可读。
+8. 上下文长度 8192 未真机验证，只作为可选项并带内存提示；默认仍 4096。若 OOM/加载失败，先回到 4096 记录日志再决定是否保留该档位。
+
+### 4.3 已知限制
+
+- 进度是估算值（见 §2.3），大模型/CPU 首次加载可能长时间停在 90% 左右直到完成。
+- QQ 页面如果模型被其他任务占用/释放，状态条会如实显示；运行时不再自动重载。
+- 本次不涉及 Gmail OAuth、短信权限、QQ 凭据或模型下载流程。
+
+## 5. 交接
+
+- 计划/决策以此文档和 `AGENTS.md` 为准；模型加载相关回归先看 `core/llm/LocalLlm.kt`、`LlmState.kt`、`ui/components/ModelStatusStrip.kt`、`ui/RootViewModel.kt`。
+- 回滚：`git checkout pre-m8-ui`（真机验收前可先保留当前提交在分支上）。

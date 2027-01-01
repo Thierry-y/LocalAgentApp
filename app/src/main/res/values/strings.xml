@@ -1,7 +1,7 @@
 <resources>
     <string name="app_name">LocalAgent</string>
 
-    <string name="probe_title">LocalAgent · M0 probe</string>
+    <string name="probe_title">Settings</string>
     <string name="probe_model_section">Model</string>
     <string name="probe_no_model">No model file yet. Import a .litertlm file to start.</string>
     <string name="probe_model_hint">You can also adb push a .litertlm into the app\'s files/models/ directory, then reopen this screen.</string>
@@ -117,7 +117,7 @@
 
     <string name="summary_section_title">AI conversation summaries</string>
     <string name="summary_pending">%1$d conversations pending</string>
-    <string name="summary_action_body">Only conversations whose last message is from the other person and is still unanswered are summarized. Up to 8 conversations per run; the selected model loads automatically.</string>
+    <string name="summary_action_body">Only conversations whose last message is from the other person and is still unanswered are summarized. Up to 8 conversations per run. Load the local model first using the Load button above.</string>
     <string name="summary_generate">Generate summaries</string>
     <string name="summary_cancel">Cancel</string>
     <string name="summary_progress">Summarizing %1$d / %2$d…</string>
@@ -126,7 +126,7 @@
     <string name="summary_cancelled">Summarization cancelled.</string>
     <string name="summary_cancelling">Stopping after the current batch…</string>
     <string name="summary_none_pending">No unanswered conversations need a summary.</string>
-    <string name="summary_no_model">Import and select a model in the Model probe first.</string>
+    <string name="summary_no_model">Load the local model first (use the Load button above).</string>
     <string name="summary_model_failed">Model load failed: %1$s</string>
     <string name="summary_failed">Summarization failed.</string>
     <string name="summary_all_done">All unanswered conversations are summarized.</string>
@@ -183,7 +183,7 @@
     <string name="reply_cancel">Cancel</string>
     <string name="reply_need_send_permission">Sending SMS needs the SEND_SMS permission.</string>
     <string name="reply_request_permission">Request SMS permissions</string>
-    <string name="reply_no_model">Import and select a model in the Model probe first.</string>
+    <string name="reply_no_model">Load the local model first (use the Load button above).</string>
     <string name="reply_model_failed">Model load failed: %1$s</string>
     <string name="reply_generate_failed">Could not generate a draft. %1$s</string>
     <string name="reply_revise_failed">Could not revise the draft. %1$s</string>
@@ -268,7 +268,7 @@
     <string name="gmail_confirm_send">Send</string>
     <string name="gmail_need_recipient">Choose a candidate or enter a full email address first.</string>
     <string name="gmail_need_body">Write or generate the email body first.</string>
-    <string name="gmail_no_model">Import and select a model in the Model probe first.</string>
+    <string name="gmail_no_model">Load the local model first (use the Load button above).</string>
     <string name="gmail_model_loading">Loading the local model…</string>
     <string name="gmail_model_failed">Model load failed: %1$s</string>
     <string name="gmail_error">Gmail error: %1$s</string>
@@ -340,7 +340,7 @@
     <string name="chat_model_loading">Loading model…</string>
     <string name="chat_model_failed">Model failed: %1$s</string>
     <string name="chat_model_retry">Retry</string>
-    <string name="chat_no_model">No model selected. Import or choose one on the model page.</string>
+    <string name="chat_no_model">No model selected. Choose one in Settings.</string>
     <string name="chat_open_model_page">Model page</string>
     <string name="chat_vision_on">Vision</string>
     <string name="chat_vision_off">Text only</string>
@@ -437,7 +437,7 @@
     <string name="qq_model_title">Model</string>
     <string name="qq_model_selected">Selected: %1$s</string>
     <string name="qq_model_none">No model selected. Choose one on the Models page first.</string>
-    <string name="qq_model_idle">Not loaded (loads when the service starts or a message arrives).</string>
+    <string name="qq_model_idle">Not loaded (tap Load model above to enable replies).</string>
     <string name="qq_model_loading">Loading %1$s…</string>
     <string name="qq_model_ready">Ready: %1$s (%2$s)</string>
     <string name="qq_model_failed">Failed: %1$s</string>
@@ -492,4 +492,57 @@
     <string name="qq_cleared">QQ history cleared.</string>
     <string name="qq_battery_hint">For reliable background replies, allow autostart and disable battery optimization in system settings. A persistent connection and Gemma4 use noticeable battery.</string>
     <string name="qq_privacy_note">QQ messages pass through Tencent\'s servers to reach the bot. SMS, Gmail, contacts, and email-agent tools are never available to QQ users.</string>
+
+    <!-- Appearance / navigation / manual model loading -->
+    <string name="settings_title">Settings</string>
+    <string name="settings_appearance_title">Appearance</string>
+    <string name="settings_appearance_hint">Takes effect immediately and is remembered on this device.</string>
+    <string name="settings_theme_system">Follow system</string>
+    <string name="settings_theme_light">Light</string>
+    <string name="settings_theme_dark">Dark</string>
+    <string name="settings_load_title">Load</string>
+    <string name="settings_context_title">Context length</string>
+    <string name="settings_context_limited">This model supports up to %1$d tokens.</string>
+    <string name="settings_context_hint">A longer context remembers more history but uses more memory. 4096 is the verified value on this device.</string>
+    <string name="settings_context_option">%1$d tokens</string>
+    <string name="settings_backend_hint">GPU loads faster; if GPU is unavailable it falls back to CPU automatically.</string>
+    <string name="settings_locked_hint">Release the model before changing the backend or context length.</string>
+    <string name="settings_probe_section">Generation test</string>
+    <string name="nav_inbox">SMS</string>
+    <string name="nav_chat">Chat</string>
+    <string name="nav_gmail">Email</string>
+    <string name="nav_qq">QQ</string>
+    <string name="nav_settings">Settings</string>
+    <string name="model_status_no_model">No model selected</string>
+    <string name="model_status_idle">Model not loaded</string>
+    <string name="model_required_for">Load the local model to use %1$s</string>
+    <string name="model_status_open_settings">Model settings</string>
+    <string name="model_status_load">Load model</string>
+    <string name="model_status_loading">Loading %1$s…</string>
+    <string name="model_status_percent">%1$d%%</string>
+    <string name="model_phase_preparing">Preparing…</string>
+    <string name="model_phase_loading">Loading model weights into memory…</string>
+    <string name="model_status_ready">Model ready: %1$s · %2$s · %3$d tokens</string>
+    <string name="model_status_failed">Model failed: %1$s</string>
+    <string name="model_status_retry">Retry</string>
+    <string name="feature_sms_summary">SMS summaries</string>
+    <string name="feature_sms_reply">reply drafts</string>
+    <string name="feature_gmail">email features</string>
+    <string name="feature_qq">the QQ bot</string>
+    <string name="feature_chat">AI chat</string>
+    <string name="entry_model_title">Load local model?</string>
+    <string name="entry_model_body">%1$s is selected. Load it to use SMS, email, QQ, and AI chat. Loading may take a dozen seconds.</string>
+    <string name="entry_model_load">Load</string>
+    <string name="entry_model_later">Later</string>
+    <string name="entry_no_model_title">No model selected yet</string>
+    <string name="entry_no_model_body">Import and select a .litertlm model in Settings first. Then SMS, email, QQ, and AI chat can use on-device inference.</string>
+    <string name="entry_model_settings">Open settings</string>
+    <string name="entry_model_loading">Loading %1$s…</string>
+    <string name="entry_model_background">Load in background</string>
+    <string name="entry_model_close">Close</string>
+    <string name="entry_model_retry">Retry</string>
+    <string name="entry_model_ready">Model ready</string>
+    <string name="entry_model_start">Start</string>
+    <string name="qq_model_load">Load model</string>
+    <string name="qq_need_model_loaded">The QQ bot needs a loaded model. Tap Load model in the model card first.</string>
 </resources>

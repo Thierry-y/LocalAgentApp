@@ -6,14 +6,12 @@ import android.net.Network
 import android.os.PowerManager
 import android.util.Log
 import com.google.gson.JsonElement
-import com.yty.localagent.core.llm.BackendKind
 import com.yty.localagent.core.llm.ChatLimits
 import com.yty.localagent.core.llm.LlmBusyException
 import com.yty.localagent.core.llm.LlmChatReply
 import com.yty.localagent.core.llm.LlmLimits
 import com.yty.localagent.core.llm.LlmState
 import com.yty.localagent.core.llm.LocalLlm
-import com.yty.localagent.core.llm.ModelStore
 import com.yty.localagent.data.chat.ChatImageStore
 import com.yty.localagent.domain.chat.ChatContextPlanner
 import com.yty.localagent.domain.chat.ChatMessage
@@ -59,7 +57,6 @@ class QqBotRuntime(
     private val repository: QqRepository,
     private val imageStore: ChatImageStore,
     private val localLlm: LocalLlm,
-    private val modelStore: ModelStore,
     private val statusStore: QqBotStatusStore,
     private val now: () -> Long = System::currentTimeMillis,
 ) {
@@ -117,7 +114,6 @@ class QqBotRuntime(
     )
 
     private var workerJob: Job? = null
-    private var preloadJob: Job? = null
     private val stopped = java.util.concurrent.atomic.AtomicBoolean(false)
     private var started = false
     private val recentIdsLock = Any()
@@ -150,7 +146,6 @@ class QqBotRuntime(
             )
         }
         workerJob = scope.launch { runWorker() }
-        preloadJob = scope.launch { preloadModel() }
         gateway.start()
         runCatching { connectivityManager?.registerDefaultNetworkCallback(networkCallback) }
             .onFailure { Log.w(TAG, "network callback registration failed (${it.javaClass.simpleName})") }
@@ -164,8 +159,6 @@ class QqBotRuntime(
         inbound.close()
         workerJob?.cancel()
         workerJob = null
-        preloadJob?.cancel()
-        preloadJob = null
         releaseWakeLock()
         runCatching { apiClient.dispatcher.executorService.shutdown() }
         runCatching { wsClient.dispatcher.executorService.shutdown() }
@@ -250,62 +243,33 @@ class QqBotRuntime(
         }
     }
 
-    private suspend fun preloadModel() {
-        try {
-            loadSelectedModel()
-            statusStore.update { it.copy(modelError = null) }
-        } catch (e: LlmBusyException) {
-            // 聊天/邮件 Agent 正在用模型；等 QQ 收到消息时再试。
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            statusStore.update { it.copy(modelError = errorMessage(e)) }
-        }
-    }
-
-    private suspend fun loadSelectedModel() {
-        val selected = withContext(Dispatchers.IO) { modelStore.selectedModel() }
-            ?: throw QqModelUnavailableException("No model selected")
-        localLlm.load(selected, BackendKind.GPU)
+    /**
+     * QQ 运行时不再自动加载模型：只有用户在 QQ 页或设置页点了「加载模型」，
+     * 引擎才会 Ready。这里只检查状态，没加载就把这轮消息标记为不可用并跳过。
+     */
+    private fun ensureModelForTurn() {
         val state = localLlm.state.value
-        if (state !is LlmState.Ready) {
-            throw QqModelUnavailableException(
-                (state as? LlmState.Failed)?.message ?: "Model is not ready",
+        if (state is LlmState.Ready) {
+            statusStore.update { it.copy(modelError = null) }
+            return
+        }
+        val message = when (state) {
+            is LlmState.Loading -> "Model is loading"
+            is LlmState.Failed -> state.message
+            else -> "Model is not loaded"
+        }
+        statusStore.update {
+            it.copy(
+                modelError = message,
+                lastSkip = QqSkipReason.MODEL_UNAVAILABLE,
             )
         }
+        throw QqModelUnavailableException(message)
     }
 
-    private suspend fun ensureModelForTurn() {
-        var busyAttempts = 0
-        while (true) {
-            try {
-                loadSelectedModel()
-                statusStore.update { it.copy(modelError = null) }
-                return
-            } catch (e: LlmBusyException) {
-                busyAttempts++
-                if (busyAttempts > MAX_BUSY_RETRIES) {
-                    val message = "Model is busy with another task"
-                    statusStore.update {
-                        it.copy(
-                            modelError = message,
-                            lastSkip = QqSkipReason.MODEL_BUSY,
-                        )
-                    }
-                    throw QqModelUnavailableException(message)
-                }
-                delay(BUSY_RETRY_DELAY_MS)
-            } catch (e: QqModelUnavailableException) {
-                statusStore.update {
-                    it.copy(
-                        modelError = errorMessage(e),
-                        lastSkip = QqSkipReason.MODEL_UNAVAILABLE,
-                    )
-                }
-                throw e
-            }
-        }
-    }
+    private fun contextTokens(): Int =
+        (localLlm.state.value as? LlmState.Ready)?.contextTokens
+            ?: LlmLimits.DEFAULT_CONTEXT_TOKENS
 
     private suspend fun processEvent(event: QqInboundEvent) {
         if (stopped.get() || !settings.enabled()) return
@@ -407,7 +371,7 @@ class QqBotRuntime(
                 ChatContextPlanner.MESSAGE_OVERHEAD_TOKENS +
                 effectiveImages.size * ChatContextPlanner.IMAGE_TOKEN_ESTIMATE
             if (inputTokens + systemOverhead + QQ_TRANSCRIPT_OVERHEAD_TOKENS +
-                QQ_MAX_OUTPUT_TOKENS > LlmLimits.MAX_CONTEXT_TOKENS
+                QQ_MAX_OUTPUT_TOKENS > contextTokens()
             ) {
                 statusStore.update { it.copy(lastSkip = QqSkipReason.TOO_LONG) }
                 deliverReply(
@@ -423,7 +387,7 @@ class QqBotRuntime(
                 priorMessages = history,
                 incomingText = modelText,
                 incomingImagePaths = effectiveImages,
-                maxContextTokens = LlmLimits.MAX_CONTEXT_TOKENS,
+                maxContextTokens = contextTokens(),
                 maxOutputTokens = QQ_MAX_OUTPUT_TOKENS,
                 overheadTokens = systemOverhead + QQ_TRANSCRIPT_OVERHEAD_TOKENS,
                 maxImagesInContext = LlmLimits.MAX_NUM_IMAGES,
@@ -485,7 +449,6 @@ class QqBotRuntime(
         imagePaths: List<String>,
     ): LlmChatReply? {
         var busyAttempts = 0
-        var reloadAttempts = 0
         while (true) {
             try {
                 val reply = withTimeoutOrNull(GENERATION_TIMEOUT_MS) {
@@ -518,13 +481,6 @@ class QqBotRuntime(
                     throw QqModelUnavailableException("Model is busy with another task")
                 }
                 delay(BUSY_RETRY_DELAY_MS)
-            } catch (e: IllegalStateException) {
-                if (e.message?.contains("Model is not loaded") == true && reloadAttempts < 2) {
-                    reloadAttempts++
-                    ensureModelForTurn()
-                } else {
-                    throw e
-                }
             }
         }
     }

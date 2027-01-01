@@ -2,7 +2,7 @@
 
 **项目**：LocalAgent — Android 端侧 AI 助理。用 LiteRT-LM 在手机上跑本地 LLM，做短信/Gmail 的摘要、回复、「给指定的人写封邮件」、本地多模态对话和 QQ 群 @/单聊机器人。
 **包名**：`com.yty.localagent` · **计划书**：[docs/litert-agent-plan.md](docs/litert-agent-plan.md)（方向变更先改计划书，再改代码）
-**当前进度**：M0–M3 已完成；M4 Gmail 真机主要流程已跑通（登录/收件箱/回复生成），M5 邮件回复 Agent 代码完成并已做防提示注入加固、构建/单测/lint 通过，等待真机验证（计划 `docs/m5-email-agent-plan.md`，交接 `docs/m5-email-agent-handoff.md`）；M6 多模态对话页代码完成、构建/单测/lint 通过，等待真机验收（计划 `docs/m6-chat-plan.md`，交接 `docs/m6-chat-handoff.md`）；M7 QQ 机器人已完成多轮真机反馈修复（身份、多轮、后台断线、群聊复述/自称/Markdown 回复、注入/改身份测试空回复、大退停止服务、自定义人设及其身份兜底；用户真机确认人设 Prompt 能进入角色），默认人设 `LocalAgent`，QQ 页可自定义人设 Prompt，身份问句识别覆盖常见变体，人设保存同步落盘并显示保存状态，构建/单测/lint 通过，等待整体验收（计划 `docs/m7-qq-bot-plan.md`，交接 `docs/m7-qq-bot-handoff.md`；原 M7「模型管理/打磨」顺延为 M8）。接手先看计划书 §0、`docs/m4-gmail-handoff.md`、`docs/m5-email-agent-plan.md`、`docs/m5-email-agent-handoff.md`、`docs/m6-chat-handoff.md`、`docs/m7-qq-bot-plan.md` 和 `docs/m7-qq-bot-handoff.md`。
+**当前进度**：M0–M3 已完成；M4 Gmail 真机主要流程已跑通（登录/收件箱/回复生成），M5 邮件回复 Agent 代码完成并已做防提示注入加固、构建/单测/lint 通过，等待真机验证（计划 `docs/m5-email-agent-plan.md`，交接 `docs/m5-email-agent-handoff.md`）；M6 多模态对话页代码完成、构建/单测/lint 通过，等待真机验收（计划 `docs/m6-chat-plan.md`，交接 `docs/m6-chat-handoff.md`）；M7 QQ 机器人已完成多轮真机反馈修复（身份、多轮、后台断线、群聊复述/自称/Markdown 回复、注入/改身份测试空回复、大退停止服务、自定义人设及其身份兜底；用户真机确认人设 Prompt 能进入角色），默认人设 `LocalAgent`，QQ 页可自定义人设 Prompt，身份问句识别覆盖常见变体，人设保存同步落盘并显示保存状态，构建/单测/lint 通过，等待整体验收（计划 `docs/m7-qq-bot-plan.md`，交接 `docs/m7-qq-bot-handoff.md`；原 M7「模型管理/打磨」顺延为 M8）。M8「界面美化 / 模型手动加载 / 日间夜间主题」代码完成，构建/单测/lint 通过，等待真机验收：自定义浅/深主题与跟随系统切换、底部导航、设置页（模型选择/后端/上下文长度/加载进度）、启动询问是否加载、各功能页模型状态条一键加载；模型不再在任何功能入口或 QQ 服务启动时自动加载。计划/交接见 `docs/m8-ui-model-loading-plan.md`。接手先看计划书 §0、`docs/m4-gmail-handoff.md`、`docs/m5-email-agent-plan.md`、`docs/m5-email-agent-handoff.md`、`docs/m6-chat-handoff.md`、`docs/m7-qq-bot-plan.md`、`docs/m7-qq-bot-handoff.md` 和 `docs/m8-ui-model-loading-plan.md`。
 
 ---
 
@@ -81,6 +81,8 @@
 - **GPU 后端**：`AndroidManifest.xml` 的 `<application>` 内必须有 `libvndksupport.so`、`libOpenCL.so` 两条 `uses-native-library`（`required="false"`）。
 - **模型**：只用设备上的**绝对路径**（`filesDir` / `cacheDir`），**绝不**放 `assets/`，**绝不**提交进仓库（`.gitignore` 已含 `*.litertlm`）。
 - **Engine / Conversation 生命周期**：单线程独占；`initialize()` 不在主线程；`close()` 恰好一次；流式输出中要先 `cancelProcess()` 等 flow 结束再 close。
+- **模型加载只能由用户手动触发**：启动询问弹窗、设置页、各功能页的模型状态条。不要在 `ensureModel`、进入页面、QQ 服务启动/收到消息时调用 `llm.load`；QQ 运行时模型未就绪只标记 `MODEL_UNAVAILABLE` 并跳过该轮。
+- **模型后端与上下文长度走 `AppSettingsStore`**：默认 4096，档位 2048/4096/8192；`LlmState.Ready.contextTokens` 是本次实际生效值，聊天与 QQ 的 planner 都用它。不要在模型已加载时改配置，也不要写死 `maxNumTokens`。
 - **不要引入 Hilt**：其注解处理器读不了该 AAR 的 Kotlin 2.4 metadata。用手写容器或 Koin。
 - **Compose 生命周期依赖 ≥ 2.10**：`collectAsStateWithLifecycle`、`viewModel()` 需要 `lifecycle-runtime-compose` / `lifecycle-viewmodel-compose`。
 - **Room + KSP**：Room 2.8.5 + KSP 2.3.15 已在 AGP 9.5.3 / Kotlin 2.4.21 下验证；schema 导出到 `app/schemas/`，加字段前先看它。
@@ -142,10 +144,10 @@
 | 0.20.1 找不到 `sendMessageStream` / `Message.finishReason` | 主分支文档比 AAR 新，当前 AAR 是 0.20.1 | 用 `conversation.sendMessageAsync(Message, MessageCallback)` 和 `Flow` 两种重载；0.20.1 的 `Message` 没有 finishReason/executorStats |
 | 取消/报错后继续用同一聊天 Conversation 导致错乱 | cancelProcess 后原生状态不保证回滚（仍有 pending 问题） | 取消/异常后关闭会话，下一轮用 Room 里的历史重新 `openChatSession(initialMessages=...)` 重建；`ChatViewModel` 已按此实现 |
 | 多模态模型在 GPU 上初始化失败 | 部分 Mali/Adreno 缺 OpenCL，或视觉 encoder 初始化失败 | 加载顺序：目标后端+视觉 → CPU+视觉 → CPU 纯文本；`ModelCapabilities.vision` 反映真正成功的能力，UI 据此禁用图片，不要写死支持 |
-| 聊天上下文超出 4096 报错/回答截断 | 聊天把整段历史都塞回原生上下文 | `ChatContextPlanner` 预留 1024 输出 + 图片 token，只保留最近完整轮次；更早消息留本地 DB，UI 显示“上下文已裁剪”；不要把 `maxNumTokens` 随手调大，4096 是当前真机验证值 |
-| 进 Gmail/探针后聊天页模型卡死/一直被占 | 聊天的 Conversation 长期占着，其他 LLM 任务被忙拒 | 离开聊天页先 cancelChat 等生成协程结束再 close；其它功能加载/生成/工具会话会抢占空闲聊天会话；`ChatViewModel` 对 `ChatSessionNotActiveException` 重试重建一次 |
+| 聊天上下文超出 4096 报错/回答截断 | 聊天把整段历史都塞回原生上下文 | `ChatContextPlanner` 预留 1024 输出 + 图片 token，只保留最近完整轮次；更早消息留本地 DB，UI 显示“上下文已裁剪”；默认 4096 是当前真机验证值，设置页的 8192 档未真机验证，不要直接把默认调大 |
+| 进 Gmail/设置页后聊天页模型卡死/一直被占 | 聊天的 Conversation 长期占着，其他 LLM 任务被忙拒 | 离开聊天页先 cancelChat 等生成协程结束再 close；其它功能加载/生成/工具会话会抢占空闲聊天会话；`ChatViewModel` 对 `ChatSessionNotActiveException` 重试重建一次 |
 | 转屏把正在生成的聊天打断 | ChatScreen 的 DisposableEffect 在配置变更时也会触发 | onDispose 里检查 `activity.isChangingConfigurations`，为 true 时只保留会话和生成；普通返回才 onScreenLeft |
-| 聊天入口被短信权限向导挡住 | 入口只放在 InboxContent，首次启动短信权限未给时看不到 | 入口放在 Inbox 顶部栏（与短信权限无关）；聊天不要依赖 READ_SMS/联系人权限 |
+| 聊天入口被短信权限向导挡住 | 入口只放在 InboxContent，首次启动短信权限未给时看不到 | 聊天入口放在 App 底部导航（与 READ_SMS 无关）；聊天不要依赖 READ_SMS/联系人权限 |
 | 聊天图片/历史被误认为可上传 | 项目隐私红线是短信/邮件/图片都只留本机 | 聊天不新增网络权限和第三方 SDK；图片只存 `filesDir/chat_images`，`allowBackup=false` 已覆盖；日志不打印消息正文 |
 | 图片方向不对/内存爆 | 直接 `BitmapFactory.decodeFile` 原图，不处理 EXIF | 压缩前按边界算 inSampleSize、用 `android.media.ExifInterface` 处理旋转、最长边 ≤1024、JPEG 85；不要给聊天加图片加载库 |
 | QQ 网关连上但收不到消息 / 连接立刻断 | 平台事件方式不是 WebSocket、绑定了官方 AI 服务、服务范围/群权限未开，或 Identify intents 被拒 | 开放平台「事件订阅与回调方式」选 WebSocket；断开官方 AI 服务；确认群聊/单聊服务范围与群主 @ 权限；看 4013/4014；intents 固定 `1<<25` |
@@ -166,7 +168,11 @@
 | QQ 切后台/息屏后断线，状态显示 EOFException / Software caused connection abort | Android Doze/OEM 会切 FGS 的网络，光有前台服务不够 | 关闭电池优化（`REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` 按钮）+ 允许自启动/省电无限制；服务级唤醒锁；网络回调/亮屏 nudge；QQ 页重新连接；真机复核 `adb logcat -s QqBot QqBotService QqGateway`。App 无法绕过系统的 Doze 限制 |
 | QQ 前台服务没通知/被系统杀 | Android 13+ 要运行时通知权限；K70 Pro 等 ROM 会清后台 | 开启开关时请求 `POST_NOTIFICATIONS`；QQ 页提示电池优化白名单/自启动；断线持续指数退避；开机接收器+START_STICKY；真机观察 |
 | QQ 开“在前台运行”后从最近任务划掉 App，服务/通知仍不退出 | 前台服务 + START_STICKY 不会随任务移除自动结束；用户预期“大退=退出” | `QqBotService` 声明 `android:stopWithTask="true"`（系统直接 stopService，不走 onTaskRemoved），`onDestroy` 显式 `stopForeground(STOP_FOREGROUND_REMOVE)` + cancel 通知；只影响任务移除，Home/息屏常驻不变；开关 `enabled` 不重置，重开 App/开机按原逻辑恢复，若用户要求大退连开关也关再改 |
-| QQ 服务停止后模型还占内存 | 停止服务只停 QQ，不释放全局 `LocalLlm`（否则会打断聊天页） | 需要释放在模型探针页手动 Release；QQ 页展示模型状态；不要为了省内存去释放全局引擎 |
+| QQ 服务停止后模型还占内存 | 停止服务只停 QQ，不释放全局 `LocalLlm`（否则会打断聊天页） | 需要释放在设置页手动释放；QQ 页展示模型状态；不要为了省内存去释放全局引擎 |
+| 进入功能页/启动 QQ 服务时仍偷偷加载模型 | 旧 `ensureModel` 和 `QqBotRuntime.preloadModel` 会自己 `llm.load` | 已统一改为手动触发：启动询问 / 设置页 / `ModelStatusStrip`；QQ 只检查 `LlmState.Ready`，未加载就跳过并提示；不要再加回自动加载 |
+| 模型加载进度条停在 90% 很久或跳变 | LiteRT-LM 0.20.1 的 `Engine.initialize()` 是阻塞调用，没有原生进度回调 | `Loading.progress` 是按上次加载耗时做的估算，仅作反馈；UI 说明是估算；不要当成精确百分比或死等它到 100% |
+| 设置页把上下文调大后 OOM / 初始化失败 | `maxNumTokens` 会同时放大 KV cache，8192 目前只有选项没有真机验证 | 默认保持 4096；`LocalLlm` 按模型 `maxContextTokens()` 截断；失败把设置退回 4096 并记录日志后再决定保留档位 |
+| 底部导航与内层 Scaffold 双重加系统栏/键盘高度，输入框被顶出或留大块空白 | 外层 App Scaffold 管底部导航，内层又各自加了 systemBars/IME inset | 外层 `contentWindowInsets = WindowInsets(0)`；`Inbox` 用 0，`Chat` 用 0 并保留自己的 `imePadding()`，`Gmail`/`QQ`/`Settings` 用 `WindowInsets.ime`；键盘可见时隐藏底部导航 |
 
 ---
 
@@ -189,9 +195,10 @@ GRADLE_USER_HOME="$PWD/.gradle-home" ANDROID_USER_HOME="$PWD/.android-home" \
 **验证门槛**：
 
 - 任何改动至少要让 `:app:assembleDebug` 通过，再声称完成。
-- QQ 相关改动同时跑 `:app:testDebugUnitTest`（当前 234 个 JVM 单测）和 `:app:lintDebug`；AppSecret 保存、连接、群 @/单聊、图片、限频、身份、自定义人设及身份兜底、身份问句变体、人设保存落盘、多轮、回复复述/自称/Markdown、注入/改身份测试、锁屏常驻、大退停止服务/通知、通知和重启恢复都必须真机验证（见 `docs/m7-qq-bot-handoff.md`）。lint 会 warn `BatteryLife`/`WakelockTimeout`：前者是侧载自用 App 主动申请电池豁免（非 Play 上架），后者是常驻连接故意不带超时，均需保留并在复测时确认。
+- QQ 相关改动同时跑 `:app:testDebugUnitTest`（当前 236 个 JVM 单测）和 `:app:lintDebug`；AppSecret 保存、连接、群 @/单聊、图片、限频、身份、自定义人设及身份兜底、身份问句变体、人设保存落盘、多轮、回复复述/自称/Markdown、注入/改身份测试、锁屏常驻、大退停止服务/通知、通知和重启恢复都必须真机验证（见 `docs/m7-qq-bot-handoff.md`）。lint 会 warn `BatteryLife`/`WakelockTimeout`：前者是侧载自用 App 主动申请电池豁免（非 Play 上架），后者是常驻连接故意不带超时，均需保留并在复测时确认。
 - 涉及推理、权限、短信收发、OAuth 的改动，**必须**由人类在真机验证后才算完成；Agent 不要凭编译通过就说「已修复」。
 - 涉及 UI 的改动，改完在回复里说明「需要真机看一眼」并列出看什么。
+- 本次 UI/模型改动的真机清单见 `docs/m8-ui-model-loading-plan.md` §4.2：启动询问弹窗、加载进度、主题切换、底部导航/键盘避让、各功能页缺模型提示与 QQ 不自动加载。
 
 ---
 
@@ -273,7 +280,9 @@ git push origin main --tags
 | 项 | 值 |
 |---|---|
 | 包名 / 应用 ID | `com.yty.localagent` |
-| 聊天上下文 | 4096 tokens（输出上限 1024）；每条/每上下文最多 2 张图片；`LlmLimits` / `ChatLimits` |
+| 聊天上下文 | 默认 4096 tokens；设置可选 2048/4096/8192，加载时按模型上限截断；输出上限 1024；每条/每上下文最多 2 张图片；`LlmLimits` / `ChatLimits` |
+| 模型加载 | 手动触发：启动询问 / 设置页 / 各功能页 `ModelStatusStrip`；`LlmState.Loading` 带估算进度；QQ 不自动加载 |
+| 主题 / 设置 | `AppSettingsStore`：`themeMode`（跟随系统/浅色/深色）、`backend`（GPU/CPU）、`contextTokens`；都持久化在 SharedPreferences |
 | minSdk / compileSdk / targetSdk | 24 / 37 / 37 |
 | AGP / Gradle | 9.5.3 / 9.6.0 |
 | Kotlin | 2.4.21（M0 已升级） |
@@ -299,7 +308,7 @@ git push origin main --tags
 | 高质量（当前真机） | `gemma-4-E4B-it.litertlm` | ~3.5 GB | litert-community/gemma-4-E4B-it-litert-lm（需接受 license） |
 | 备选 | `gemma-4-E2B-it.litertlm` | ~2583 MB | litert-community/gemma-4-E2B-it-litert-lm（需接受 license） |
 
-M0 用 Qwen3-0.6B 只验证链路；当前真机已用 Gemma4-E4B-IT（约 3.5 GB，GPU 加载约 10 s、PSS 约 1.29 GB），E2B 是更轻备选。换模型不需要改推理代码，导入后在探针页切换即可。**M4 Gmail / M6 聊天 / M7 QQ 不需要下载新模型**，现有模型只用于生成邮件正文/回复/本地对话/QQ 聊天；M6/M7 是否支持图片由探针页 `Vision` 探测结果决定。摘要缓存在 `thread_summaries` 表（按会话），换模型后点「清除摘要」再重新生成。M2 按会话聚合、只摘要未闭环会话；M3 做回复草稿、编辑、模型改写和发送。分类用 prompt + `SummaryCategoryNormalizer` 校正生活类（包裹/保险/账单/医疗），验证码支持中英法。
+M0 用 Qwen3-0.6B 只验证链路；当前真机已用 Gemma4-E4B-IT（约 3.5 GB，GPU 加载约 10 s、PSS 约 1.29 GB），E2B 是更轻备选。换模型不需要改推理代码，导入后在设置页切换即可。**M4 Gmail / M6 聊天 / M7 QQ 不需要下载新模型**，现有模型只用于生成邮件正文/回复/本地对话/QQ 聊天；M6/M7 是否支持图片由设置页 `Vision` 探测结果决定。摘要缓存在 `thread_summaries` 表（按会话），换模型后点「清除摘要」再重新生成。M2 按会话聚合、只摘要未闭环会话；M3 做回复草稿、编辑、模型改写和发送。分类用 prompt + `SummaryCategoryNormalizer` 校正生活类（包裹/保险/账单/医疗），验证码支持中英法。
 
 **API 不确定时的自查**（比翻文档快，且是当前安装版本的事实）：
 

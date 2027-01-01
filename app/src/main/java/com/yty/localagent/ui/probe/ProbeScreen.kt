@@ -1,9 +1,10 @@
 package com.yty.localagent.ui.probe
 
 import android.text.format.Formatter
-import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,7 +18,6 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -49,22 +49,23 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.yty.localagent.R
 import com.yty.localagent.core.llm.BackendKind
 import com.yty.localagent.core.llm.GenerationStats
+import com.yty.localagent.core.llm.LlmLimits
 import com.yty.localagent.core.llm.LlmState
 import com.yty.localagent.core.llm.ModelFile
 import com.yty.localagent.core.llm.ModelInspection
+import com.yty.localagent.core.settings.ThemeMode
+import com.yty.localagent.ui.components.ModelStatusStrip
 
 /**
- * M0 探针页：验证「导入模型 -> 加载引擎 -> 一条流式中文输出 + benchmark」这条链路。
- * UI 不承载业务逻辑，状态全部来自 [ProbeViewModel]。
+ * 设置页：外观主题 + 模型文件管理 + 加载设置（后端 / 上下文长度 / 加载释放）+ 生成与工具调用测试。
+ * 模型只在这里或各功能页的「加载模型」按钮手动加载，不自动加载。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ProbeScreen(
-    onBack: () -> Unit = {},
     viewModel: ProbeViewModel = viewModel(),
 ) {
     val state by viewModel.ui.collectAsStateWithLifecycle()
-    BackHandler(onBack = onBack)
     val importLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument(),
     ) { uri ->
@@ -73,14 +74,11 @@ fun ProbeScreen(
 
     Scaffold(
         modifier = Modifier.fillMaxSize(),
+        // 底部导航由 App 外壳统一处理；这里只避让输入法，不重复加系统导航栏 inset。
+        contentWindowInsets = WindowInsets.ime,
         topBar = {
             TopAppBar(
-                title = { Text(stringResource(R.string.probe_title)) },
-                navigationIcon = {
-                    TextButton(onClick = onBack) {
-                        Text(stringResource(R.string.action_back))
-                    }
-                },
+                title = { Text(stringResource(R.string.settings_title)) },
             )
         },
     ) { innerPadding ->
@@ -95,6 +93,14 @@ fun ProbeScreen(
                 MessageCard(message = message, onDismiss = viewModel::dismissMessage)
             }
 
+            ModelStatusStrip(
+                llm = state.llm,
+                selectedModelName = state.selected?.name,
+                onLoad = viewModel::load,
+                onOpenSettings = {},
+                showActions = false,
+            )
+
             ModelCard(
                 state = state,
                 onImport = { importLauncher.launch(arrayOf("*/*")) },
@@ -102,11 +108,17 @@ fun ProbeScreen(
                 onSelect = viewModel::selectModel,
             )
 
-            BackendCard(
+            LoadSettingsCard(
                 state = state,
                 onBackend = viewModel::setBackend,
+                onContextTokens = viewModel::setContextTokens,
                 onLoad = viewModel::load,
                 onRelease = viewModel::release,
+            )
+
+            AppearanceCard(
+                mode = state.themeMode,
+                onMode = viewModel::setThemeMode,
             )
 
             GenerationCard(
@@ -124,7 +136,7 @@ fun ProbeScreen(
 @Composable
 private fun MessageCard(message: ProbeMessage, onDismiss: () -> Unit) {
     Card(
-        colors = CardDefaults.cardColors(
+        colors = androidx.compose.material3.CardDefaults.cardColors(
             containerColor = if (message.isError) {
                 MaterialTheme.colorScheme.errorContainer
             } else {
@@ -157,6 +169,8 @@ private fun ModelCard(
     onSelect: (ModelFile) -> Unit,
 ) {
     val context = LocalContext.current
+    val locked = state.llm is LlmState.Ready || state.llm is LlmState.Loading ||
+        state.generating || state.toolTesting
     SectionCard(title = stringResource(R.string.probe_model_section)) {
         if (state.selected == null) {
             Text(
@@ -197,10 +211,7 @@ private fun ModelCard(
                 ModelPicker(
                     models = state.models,
                     selected = state.selected,
-                    enabled = state.llm !is LlmState.Ready &&
-                        state.llm !is LlmState.Loading &&
-                        !state.generating &&
-                        !state.importing,
+                    enabled = !locked && !state.importing,
                     onSelect = onSelect,
                 )
             }
@@ -224,10 +235,7 @@ private fun ModelCard(
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(
                 onClick = onImport,
-                enabled = !state.importing &&
-                    !state.generating &&
-                    state.llm !is LlmState.Ready &&
-                    state.llm !is LlmState.Loading,
+                enabled = !state.importing && !state.generating && !locked,
             ) {
                 Text(stringResource(R.string.probe_import))
             }
@@ -242,6 +250,127 @@ private fun ModelCard(
         }
     }
 }
+
+@Composable
+private fun LoadSettingsCard(
+    state: ProbeUiState,
+    onBackend: (BackendKind) -> Unit,
+    onContextTokens: (Int) -> Unit,
+    onLoad: () -> Unit,
+    onRelease: () -> Unit,
+) {
+    val locked = state.llm is LlmState.Ready || state.llm is LlmState.Loading ||
+        state.generating || state.toolTesting
+    val modelMaxContext = state.inspection?.maxContextTokens ?: 0
+    SectionCard(title = stringResource(R.string.settings_load_title)) {
+        Text(
+            text = stringResource(R.string.probe_backend),
+            style = MaterialTheme.typography.titleSmall,
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            BackendKind.entries.forEach { backend ->
+                FilterChip(
+                    selected = state.backend == backend,
+                    onClick = { onBackend(backend) },
+                    enabled = !locked,
+                    label = { Text(backend.label) },
+                )
+            }
+        }
+        Text(
+            text = stringResource(R.string.settings_backend_hint),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+
+        HorizontalDivider()
+
+        Text(
+            text = stringResource(R.string.settings_context_title),
+            style = MaterialTheme.typography.titleSmall,
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            LlmLimits.CONTEXT_TOKEN_OPTIONS.forEach { tokens ->
+                val exceeds = modelMaxContext > 0 && tokens > modelMaxContext
+                FilterChip(
+                    selected = state.contextTokens == tokens,
+                    onClick = { onContextTokens(tokens) },
+                    enabled = !locked && !exceeds,
+                    label = {
+                        Text(stringResource(R.string.settings_context_option, tokens))
+                    },
+                )
+            }
+        }
+        if (modelMaxContext > 0) {
+            Text(
+                text = stringResource(R.string.settings_context_limited, modelMaxContext),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Text(
+            text = stringResource(R.string.settings_context_hint),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+
+        if (locked) {
+            Text(
+                text = stringResource(R.string.settings_locked_hint),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.tertiary,
+            )
+        }
+        (state.llm as? LlmState.Ready)?.fallbackReason?.let { reason ->
+            Text(
+                text = stringResource(R.string.probe_fallback, reason),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+            )
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = onLoad, enabled = state.canLoad) {
+                Text(stringResource(R.string.probe_load))
+            }
+            OutlinedButton(
+                onClick = onRelease,
+                enabled = state.llm is LlmState.Ready && !state.generating && !state.toolTesting,
+            ) {
+                Text(stringResource(R.string.probe_release))
+            }
+        }
+    }
+}
+
+@Composable
+private fun AppearanceCard(mode: ThemeMode, onMode: (ThemeMode) -> Unit) {
+    SectionCard(title = stringResource(R.string.settings_appearance_title)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ThemeMode.entries.forEach { option ->
+                FilterChip(
+                    selected = mode == option,
+                    onClick = { onMode(option) },
+                    label = { Text(themeLabel(option)) },
+                )
+            }
+        }
+        Text(
+            text = stringResource(R.string.settings_appearance_hint),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+private fun themeLabel(mode: ThemeMode): String = stringResource(
+    when (mode) {
+        ThemeMode.SYSTEM -> R.string.settings_theme_system
+        ThemeMode.LIGHT -> R.string.settings_theme_light
+        ThemeMode.DARK -> R.string.settings_theme_dark
+    },
+)
 
 @Composable
 private fun ModelPicker(
@@ -319,81 +448,13 @@ private fun InspectionRows(inspection: ModelInspection) {
 }
 
 @Composable
-private fun BackendCard(
-    state: ProbeUiState,
-    onBackend: (BackendKind) -> Unit,
-    onLoad: () -> Unit,
-    onRelease: () -> Unit,
-) {
-    val locked = state.llm is LlmState.Ready || state.llm is LlmState.Loading || state.generating
-    SectionCard(title = stringResource(R.string.probe_backend)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            BackendKind.entries.forEach { backend ->
-                FilterChip(
-                    selected = state.backend == backend,
-                    onClick = { onBackend(backend) },
-                    enabled = !locked,
-                    label = { Text(backend.label) },
-                )
-            }
-        }
-        LlmStatus(state.llm)
-        (state.llm as? LlmState.Ready)?.fallbackReason?.let { reason ->
-            Text(
-                text = stringResource(R.string.probe_fallback, reason),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.error,
-            )
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = onLoad, enabled = state.canLoad) {
-                Text(stringResource(R.string.probe_load))
-            }
-            OutlinedButton(
-                onClick = onRelease,
-                enabled = state.llm is LlmState.Ready && !state.generating,
-            ) {
-                Text(stringResource(R.string.probe_release))
-            }
-        }
-    }
-}
-
-@Composable
-private fun LlmStatus(llm: LlmState) {
-    val color = when (llm) {
-        is LlmState.Ready -> MaterialTheme.colorScheme.primary
-        is LlmState.Failed -> MaterialTheme.colorScheme.error
-        else -> MaterialTheme.colorScheme.onSurfaceVariant
-    }
-    Text(
-        text = when (llm) {
-            LlmState.Idle -> stringResource(R.string.probe_status_idle)
-            is LlmState.Loading -> stringResource(
-                R.string.probe_status_loading,
-                llm.modelName,
-                llm.backend.label,
-            )
-            is LlmState.Ready -> stringResource(
-                R.string.probe_status_ready,
-                llm.modelName,
-                llm.backend.label,
-            )
-            is LlmState.Failed -> stringResource(R.string.probe_status_failed, llm.message)
-        },
-        style = MaterialTheme.typography.bodyMedium,
-        color = color,
-    )
-}
-
-@Composable
 private fun GenerationCard(
     state: ProbeUiState,
     onPromptChange: (String) -> Unit,
     onGenerate: () -> Unit,
     onCancel: () -> Unit,
 ) {
-    SectionCard(title = stringResource(R.string.probe_prompt)) {
+    SectionCard(title = stringResource(R.string.settings_probe_section)) {
         OutlinedTextField(
             value = state.prompt,
             onValueChange = onPromptChange,
@@ -401,6 +462,7 @@ private fun GenerationCard(
             enabled = !state.generating,
             minLines = 2,
             maxLines = 5,
+            label = { Text(stringResource(R.string.probe_prompt)) },
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = onGenerate, enabled = state.canGenerate) {
@@ -410,19 +472,20 @@ private fun GenerationCard(
                 Text(stringResource(R.string.probe_cancel))
             }
         }
-    }
-
-    SectionCard(title = stringResource(R.string.probe_output)) {
         val scrollState = rememberScrollState()
         LaunchedEffect(state.output.length) {
             if (state.output.isNotEmpty()) scrollState.animateScrollTo(scrollState.maxValue)
         }
+        Text(
+            text = stringResource(R.string.probe_output),
+            style = MaterialTheme.typography.titleSmall,
+        )
         SelectionContainer {
             Text(
                 text = state.output.ifEmpty { stringResource(R.string.probe_output_empty) },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 120.dp, max = 360.dp)
+                    .heightIn(min = 100.dp, max = 320.dp)
                     .verticalScroll(scrollState),
                 style = MaterialTheme.typography.bodyMedium,
                 color = if (state.output.isEmpty()) {
@@ -432,33 +495,34 @@ private fun GenerationCard(
                 },
             )
         }
+        state.stats?.let { stats -> StatsContent(stats) }
     }
-
-    state.stats?.let { StatsCard(it) }
 }
 
 @Composable
-private fun StatsCard(stats: GenerationStats) {
-    SectionCard(title = stringResource(R.string.probe_stats)) {
-        StatRow(stringResource(R.string.probe_stats_init, stats.engineInitSeconds))
-        StatRow(stringResource(R.string.probe_stats_ttft, stats.timeToFirstTokenSeconds))
-        StatRow(
-            stringResource(
-                R.string.probe_stats_prefill,
-                stats.prefillTokensPerSecond,
-                stats.prefillTokenCount,
-            ),
-        )
-        StatRow(
-            stringResource(
-                R.string.probe_stats_decode,
-                stats.decodeTokensPerSecond,
-                stats.decodeTokenCount,
-            ),
-        )
-        HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
-        StatRow(stringResource(R.string.probe_stats_tokens, stats.conversationTokenCount))
-    }
+private fun StatsContent(stats: GenerationStats) {
+    HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+    Text(
+        text = stringResource(R.string.probe_stats),
+        style = MaterialTheme.typography.titleSmall,
+    )
+    StatRow(stringResource(R.string.probe_stats_init, stats.engineInitSeconds))
+    StatRow(stringResource(R.string.probe_stats_ttft, stats.timeToFirstTokenSeconds))
+    StatRow(
+        stringResource(
+            R.string.probe_stats_prefill,
+            stats.prefillTokensPerSecond,
+            stats.prefillTokenCount,
+        ),
+    )
+    StatRow(
+        stringResource(
+            R.string.probe_stats_decode,
+            stats.decodeTokensPerSecond,
+            stats.decodeTokenCount,
+        ),
+    )
+    StatRow(stringResource(R.string.probe_stats_tokens, stats.conversationTokenCount))
 }
 
 @Composable

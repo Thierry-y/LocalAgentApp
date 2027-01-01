@@ -6,7 +6,6 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.yty.localagent.LocalAgentApplication
 import com.yty.localagent.R
-import com.yty.localagent.core.llm.BackendKind
 import com.yty.localagent.core.llm.LlmState
 import com.yty.localagent.data.sms.RomHint
 import com.yty.localagent.data.sms.SmsAccessException
@@ -40,6 +39,8 @@ data class InboxUiState(
     val lastSyncAt: Long? = null,
     val message: InboxMessage? = null,
     val llm: LlmState = LlmState.Idle,
+    val selectedModelName: String? = null,
+    val selectionLoaded: Boolean = false,
     val summarizing: Boolean = false,
     val summaryProcessed: Int = 0,
     val summaryTotal: Int = 0,
@@ -116,6 +117,13 @@ class InboxViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             localLlm.state.collect { state ->
                 _ui.update { it.copy(llm = state) }
+            }
+        }
+        viewModelScope.launch {
+            modelStore.selected.collect { model ->
+                _ui.update {
+                    it.copy(selectedModelName = model?.name, selectionLoaded = true)
+                }
             }
         }
         refreshPermissions(autoSync = true)
@@ -200,8 +208,8 @@ class InboxViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /**
-     * 只摘要「最后一条来自对方、尚未回复」的会话，每次最多 8 个会话；
-     * 模型未加载时自动加载探针页选中的模型。已回复会话只展示，不生成摘要。
+     * 只摘要「最后一条来自对方、尚未回复」的会话，每次最多 8 个会话。
+     * 模型不会自动加载：未加载时提示用户点击上方状态条的「加载模型」。
      */
     fun summarizePending() {
         if (summaryJob?.isActive == true || _ui.value.summarizing || _ui.value.importing) return
@@ -293,36 +301,36 @@ class InboxViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private suspend fun ensureModelForSummary(): String? {
+    private fun ensureModelForSummary(): String? {
         (localLlm.state.value as? LlmState.Ready)?.let { return it.modelName }
+        _ui.update {
+            it.copy(message = InboxMessage(getString(R.string.summary_no_model), true))
+        }
+        return null
+    }
 
-        val model = modelStore.selectedModel()
-        if (model == null) {
+    /** 用户点击模型状态条的「加载模型」。加载过程状态在 LocalLlm，进度由状态条展示。 */
+    fun loadModel() {
+        val model = modelStore.selectedModel() ?: run {
             _ui.update {
                 it.copy(message = InboxMessage(getString(R.string.summary_no_model), true))
             }
-            return null
+            return
         }
-
-        localLlm.load(model, BackendKind.GPU)
-        return when (val state = localLlm.state.value) {
-            is LlmState.Ready -> state.modelName
-            is LlmState.Failed -> {
+        container.appScope.launch {
+            try {
+                localLlm.load(model)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
                 _ui.update {
                     it.copy(
                         message = InboxMessage(
-                            getString(R.string.summary_model_failed, state.message),
+                            getString(R.string.summary_model_failed, e.message.orEmpty()),
                             true,
                         ),
                     )
                 }
-                null
-            }
-            else -> {
-                _ui.update {
-                    it.copy(message = InboxMessage(getString(R.string.summary_model_failed, ""), true))
-                }
-                null
             }
         }
     }

@@ -7,6 +7,7 @@ import android.provider.Telephony
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -35,6 +36,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -57,17 +59,15 @@ import com.yty.localagent.domain.summary.ConversationThread
 import com.yty.localagent.domain.summary.SummaryCategory
 import com.yty.localagent.domain.summary.ThreadSummary
 import com.yty.localagent.domain.summary.SummaryUrgency
+import com.yty.localagent.ui.components.ModelStatusStrip
 import java.text.DateFormat
 import java.util.Date
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun InboxScreen(
-    onOpenProbe: () -> Unit,
-    onOpenGmail: () -> Unit,
-    onOpenChat: () -> Unit,
-    onOpenQq: () -> Unit,
     onOpenReply: (String) -> Unit,
+    onOpenSettings: () -> Unit,
     viewModel: InboxViewModel = viewModel(),
 ) {
     val state by viewModel.ui.collectAsStateWithLifecycle()
@@ -81,6 +81,10 @@ fun InboxScreen(
         viewModel.onPermissionResult()
     }
 
+    // 底部导航切回本页时也刷新一次（Tab 切换不一定触发 Activity resume）。
+    LaunchedEffect(Unit) {
+        viewModel.refreshPermissions(autoSync = true)
+    }
     LifecycleResumeEffect(Unit) {
         // 从「应用信息 / 允许受限设置」返回后自动重查，避免用户手动找「重新检查」。
         viewModel.refreshPermissions(autoSync = true)
@@ -93,22 +97,12 @@ fun InboxScreen(
 
     Scaffold(
         modifier = Modifier.fillMaxSize(),
+        // 底部导航由 App 外壳统一处理；这里不再重复加系统导航栏 inset。
+        contentWindowInsets = WindowInsets(0),
         topBar = {
             TopAppBar(
                 title = { Text(stringResource(R.string.inbox_title)) },
                 actions = {
-                    TextButton(onClick = onOpenChat) {
-                        Text(stringResource(R.string.inbox_open_chat))
-                    }
-                    TextButton(onClick = onOpenQq) {
-                        Text(stringResource(R.string.inbox_open_qq))
-                    }
-                    TextButton(onClick = onOpenGmail) {
-                        Text(stringResource(R.string.inbox_open_gmail))
-                    }
-                    TextButton(onClick = onOpenProbe) {
-                        Text(stringResource(R.string.inbox_open_probe))
-                    }
                     TextButton(onClick = { showPermissionWizard = true }) {
                         Text(stringResource(R.string.inbox_permissions))
                     }
@@ -146,6 +140,8 @@ fun InboxScreen(
                 onCancelSummary = viewModel::cancelSummarizing,
                 onClearSummaries = viewModel::clearSummaries,
                 onOpenReply = onOpenReply,
+                onLoadModel = viewModel::loadModel,
+                onOpenSettings = onOpenSettings,
             )
         }
     }
@@ -384,6 +380,8 @@ private fun InboxContent(
     onCancelSummary: () -> Unit,
     onClearSummaries: () -> Unit,
     onOpenReply: (String) -> Unit,
+    onLoadModel: () -> Unit,
+    onOpenSettings: () -> Unit,
 ) {
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -394,6 +392,17 @@ private fun InboxContent(
             item(key = "message") {
                 MessageCard(message = message, onDismiss = onDismissMessage)
             }
+        }
+
+        item(key = "model") {
+            ModelStatusStrip(
+                llm = state.llm,
+                selectedModelName = state.selectedModelName,
+                selectionLoaded = state.selectionLoaded,
+                featureLabel = stringResource(R.string.feature_sms_summary),
+                onLoad = onLoadModel,
+                onOpenSettings = onOpenSettings,
+            )
         }
 
         if (state.importing) {

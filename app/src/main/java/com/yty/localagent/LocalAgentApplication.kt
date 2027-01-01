@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.Context
 import com.yty.localagent.core.llm.LocalLlm
 import com.yty.localagent.core.llm.ModelStore
+import com.yty.localagent.core.settings.AppSettingsStore
 import com.yty.localagent.data.chat.ChatImageStore
 import com.yty.localagent.data.chat.ChatRepository
 import com.yty.localagent.data.db.AppDatabase
@@ -42,8 +43,10 @@ class AppContainer(context: Context) {
      * 正在流式输出的 Conversation 扔下不管，close 就会和原生回调打架。
      */
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    /** 外观与模型加载设置（主题、后端、上下文长度）。 */
+    val appSettings = AppSettingsStore(context)
     val modelStore = ModelStore(context)
-    val localLlm = LocalLlm(context)
+    val localLlm = LocalLlm(context, appSettings)
 
     val database = AppDatabase.build(context)
 

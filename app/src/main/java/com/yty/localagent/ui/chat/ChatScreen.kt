@@ -11,6 +11,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -42,7 +43,6 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
@@ -90,6 +90,7 @@ import com.yty.localagent.domain.chat.ChatConversation
 import com.yty.localagent.domain.chat.ChatMessage
 import com.yty.localagent.domain.chat.ChatMessageStatus
 import com.yty.localagent.domain.chat.ChatRole
+import com.yty.localagent.ui.components.ModelStatusStrip
 import java.text.DateFormat
 import java.util.Date
 import kotlinx.coroutines.delay
@@ -163,6 +164,8 @@ fun ChatScreen(
     ) {
         Scaffold(
             modifier = Modifier.fillMaxSize(),
+            // 底部导航由 App 外壳统一处理；这里不再重复加系统导航栏 inset。
+            contentWindowInsets = WindowInsets(0),
             topBar = {
                 TopAppBar(
                     navigationIcon = {
@@ -211,10 +214,14 @@ fun ChatScreen(
                     .padding(innerPadding)
                     .imePadding(),
             ) {
-                ModelStatusBanner(
-                    state = state,
-                    onRetry = viewModel::retryModel,
-                    onOpenProbe = onOpenProbe,
+                ModelStatusStrip(
+                    llm = state.llm,
+                    selectedModelName = state.selectedModelName,
+                    selectionLoaded = state.selectionLoaded,
+                    featureLabel = stringResource(R.string.feature_chat),
+                    onLoad = viewModel::retryModel,
+                    onOpenSettings = onOpenProbe,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                 )
                 state.error?.let { error ->
                     ChatErrorBanner(error = error, onDismiss = viewModel::dismissError)
@@ -323,91 +330,6 @@ fun ChatScreen(
                 }
             },
         )
-    }
-}
-
-@Composable
-private fun ModelStatusBanner(
-    state: ChatUiState,
-    onRetry: () -> Unit,
-    onOpenProbe: () -> Unit,
-) {
-    val llm = state.llm
-    when {
-        llm is LlmState.Loading -> {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 6.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                Text(
-                    text = stringResource(R.string.chat_model_loading),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-        llm is LlmState.Failed -> {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 16.dp, end = 4.dp, top = 2.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = stringResource(R.string.chat_model_failed, llm.message),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.weight(1f),
-                )
-                TextButton(onClick = onRetry) {
-                    Text(stringResource(R.string.chat_model_retry))
-                }
-                TextButton(onClick = onOpenProbe) {
-                    Text(stringResource(R.string.chat_open_model_page))
-                }
-            }
-        }
-        llm is LlmState.Ready -> Unit
-        state.selectionLoaded && state.selectedModelName == null -> {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 16.dp, end = 4.dp, top = 2.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = stringResource(R.string.chat_no_model),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.weight(1f),
-                )
-                TextButton(onClick = onOpenProbe) {
-                    Text(stringResource(R.string.chat_open_model_page))
-                }
-            }
-        }
-        llm is LlmState.Idle -> {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 16.dp, end = 4.dp, top = 2.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = stringResource(R.string.chat_model_idle),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.weight(1f),
-                )
-                TextButton(onClick = onRetry) {
-                    Text(stringResource(R.string.chat_model_retry))
-                }
-            }
-        }
-        else -> Unit
     }
 }
 
@@ -950,7 +872,8 @@ private fun ChatComposer(
                     text = stringResource(
                         R.string.chat_context_usage,
                         tokens,
-                        LlmLimits.MAX_CONTEXT_TOKENS,
+                        (state.llm as? LlmState.Ready)?.contextTokens
+                            ?: LlmLimits.DEFAULT_CONTEXT_TOKENS,
                     ),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
