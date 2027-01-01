@@ -171,8 +171,8 @@
 | QQ 服务停止后模型还占内存 | 停止服务只停 QQ，不释放全局 `LocalLlm`（否则会打断聊天页） | 需要释放在设置页手动释放；QQ 页展示模型状态；不要为了省内存去释放全局引擎 |
 | 进入功能页/启动 QQ 服务时仍偷偷加载模型 | 旧 `ensureModel` 和 `QqBotRuntime.preloadModel` 会自己 `llm.load` | 已统一改为手动触发：启动询问 / 设置页 / `ModelStatusStrip`；QQ 只检查 `LlmState.Ready`，未加载就跳过并提示；不要再加回自动加载 |
 | 模型加载进度条停在 90% 很久或跳变 | LiteRT-LM 0.20.1 的 `Engine.initialize()` 是阻塞调用，没有原生进度回调 | `Loading.progress` 是按上次加载耗时做的估算，仅作反馈；UI 说明是估算；不要当成精确百分比或死等它到 100% |
-| 设置页把上下文调大后 OOM / 初始化失败 | `maxNumTokens` 会同时放大 KV cache，8192 目前只有选项没有真机验证 | 默认保持 4096；`LocalLlm` 按模型 `maxContextTokens()` 截断；失败把设置退回 4096 并记录日志后再决定保留档位 |
-| 底部导航与内层 Scaffold 双重加系统栏/键盘高度，输入框被顶出或留大块空白 | 外层 App Scaffold 管底部导航，内层又各自加了 systemBars/IME inset | 外层 `contentWindowInsets = WindowInsets(0)`；`Inbox` 用 0，`Chat` 用 0 并保留自己的 `imePadding()`，`Gmail`/`QQ`/`Settings` 用 `WindowInsets.ime`；键盘可见时隐藏底部导航 |
+| 设置页把上下文调大后 OOM / 初始化失败 | `maxNumTokens` 会同时放大 KV cache，8192 目前只有选项没有真机验证 | 默认保持 4096；`LocalLlm` 按模型 `maxContextTokens()` 截断；8192 首次使用若失败，由用户在设置页手动降回 4096 重试并记录日志，不自动静默回退（避免掩盖其他加载错误） |
+| 底部导航与内层 Scaffold 双重加系统栏/键盘高度，输入框被顶出或留大块空白 | 外层 App Scaffold 管底部导航，内层又各自加了 systemBars/IME inset | 外层 `contentWindowInsets = WindowInsets(0)`；内层内容统一取 `safeDrawing.only(Horizontal)`，`Gmail`/`QQ`/`Settings` 再 `union(WindowInsets.ime)`；`Chat` 保留自己的 `imePadding()`；键盘可见时隐藏底部导航 |
 
 ---
 

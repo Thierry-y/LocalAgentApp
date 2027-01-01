@@ -81,6 +81,7 @@ class LocalLlm(
     private var loadedModelPath: String? = null
     private var loadedBackend: BackendKind? = null
     private var loadedContextTokens: Int = 0
+    private var loadedRequestedContextTokens: Int = 0
     private var activeConversation: Conversation? = null
 
     // 同一时间只允许一个 Agent 工具会话；普通生成/加载在会话期间会被拒绝。
@@ -102,14 +103,15 @@ class LocalLlm(
      */
     suspend fun load(model: ModelFile) = gate.withLock {
         val backend = settings.backend.value
-        val contextTokens = contextTokensFor(model)
+        // 只读内存里的设置；模型元数据（可能是 GB 级文件）必须放到 dispatcher 线程再读。
+        val requestedContextTokens = settings.contextTokens.value
         if (toolSessionConversation != null) throw LlmBusyException("Agent 正在使用模型")
         if (!model.file.isFile) {
             _state.value = LlmState.Failed("Model file not found: ${model.path}")
             return@withLock
         }
         if (engine != null && loadedModelPath == model.path && loadedBackend == backend &&
-            loadedContextTokens == contextTokens
+            loadedRequestedContextTokens == requestedContextTokens
         ) {
             _state.value = LlmState.Ready(
                 model.name,
@@ -153,7 +155,7 @@ class LocalLlm(
                     }
                 }
                 try {
-                    withContext(dispatcher) { loadEngine(model, backend, contextTokens) }
+                    withContext(dispatcher) { loadEngine(model, backend) }
                 } finally {
                     ticker.cancel()
                 }
@@ -806,12 +808,15 @@ class LocalLlm(
     // ---------------------------------------------------------------- engine lifecycle
 
     /** 必须在 dispatcher 线程上调用；先尝试视觉，再退到 CPU 纯文本。 */
-    private fun loadEngine(
-        model: ModelFile,
-        desired: BackendKind,
-        contextTokens: Int,
-    ): ModelLoadOutcome {
+    private fun loadEngine(model: ModelFile, desired: BackendKind): ModelLoadOutcome {
         val declared = readCapabilities(model)
+        // 设置档位按模型声明的最大上下文截断；实际生效值写进 Ready.contextTokens。
+        val requested = settings.contextTokens.value
+        val contextTokens = if (declared.modelMaxContextTokens > 0) {
+            requested.coerceAtMost(declared.modelMaxContextTokens)
+        } else {
+            requested
+        }
         var previousFailure: Throwable? = null
         val attempts = engineAttempts(desired, declared)
         for ((index, attempt) in attempts.withIndex()) {
@@ -821,6 +826,7 @@ class LocalLlm(
                 loadedModelPath = model.path
                 loadedBackend = attempt.backend
                 loadedContextTokens = contextTokens
+                loadedRequestedContextTokens = requested
                 return ModelLoadOutcome(
                     backend = attempt.backend,
                     capabilities = declared.copy(vision = declared.vision && attempt.vision),
@@ -903,25 +909,16 @@ class LocalLlm(
 
     private fun closeEngineQuietly(): Throwable? {
         closeChatConversationLocked()
-        val current = engine ?: return null
+        val current = engine
         engine = null
         loadedModelPath = null
         loadedBackend = null
         loadedContextTokens = 0
+        loadedRequestedContextTokens = 0
+        if (current == null) return null
         return runCatching { current.close() }.onFailure {
             Log.w(TAG, "engine close failed", it)
         }.exceptionOrNull()
-    }
-
-    /**
-     * 设置里的档位再按模型声明的最大上下文截断；模型元数据读不到时按用户设置走。
-     */
-    private fun contextTokensFor(model: ModelFile): Int {
-        val requested = settings.contextTokens.value
-        val modelMax = runCatching {
-            ModelInfo.from(model.path).use { it.maxContextTokens() }
-        }.getOrNull()
-        return if (modelMax != null && modelMax > 0) requested.coerceAtMost(modelMax) else requested
     }
 
     private fun closeConversation(conversation: Conversation) {

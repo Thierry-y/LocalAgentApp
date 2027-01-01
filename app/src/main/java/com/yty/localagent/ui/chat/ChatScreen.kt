@@ -12,6 +12,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -164,8 +167,8 @@ fun ChatScreen(
     ) {
         Scaffold(
             modifier = Modifier.fillMaxSize(),
-            // 底部导航由 App 外壳统一处理；这里不再重复加系统导航栏 inset。
-            contentWindowInsets = WindowInsets(0),
+            // 底部导航由 App 外壳统一处理；内容只避让横向系统栏/刘海，键盘用 imePadding。
+            contentWindowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal),
             topBar = {
                 TopAppBar(
                     navigationIcon = {

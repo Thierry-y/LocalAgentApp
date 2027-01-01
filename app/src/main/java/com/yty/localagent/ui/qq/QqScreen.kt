@@ -11,6 +11,10 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -104,8 +108,10 @@ fun QqScreen(
 
     Scaffold(
         modifier = Modifier.fillMaxSize(),
-        // 底部导航由 App 外壳统一处理；这里只避让输入法，不重复加系统导航栏 inset。
-        contentWindowInsets = WindowInsets.ime,
+        // 底部导航由 App 外壳统一处理；只避让横向系统栏/刘海与输入法，不重复加底部导航栏 inset。
+        contentWindowInsets = WindowInsets.safeDrawing
+            .only(WindowInsetsSides.Horizontal)
+            .union(WindowInsets.ime),
         topBar = {
             TopAppBar(
                 title = { Text(stringResource(R.string.qq_title)) },
@@ -136,6 +142,7 @@ fun QqScreen(
                 ModelStatusStrip(
                     llm = state.llm,
                     selectedModelName = state.selectedModelName,
+                    selectionLoaded = state.selectionLoaded,
                     featureLabel = stringResource(R.string.feature_qq),
                     onLoad = viewModel::loadModel,
                     onOpenSettings = onOpenSettings,

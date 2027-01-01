@@ -9,6 +9,7 @@ import com.yty.localagent.core.llm.LlmState
 import com.yty.localagent.core.llm.ModelCapabilities
 import com.yty.localagent.data.qq.QqBotStatus
 import com.yty.localagent.data.qq.QqSettingsStore
+import com.yty.localagent.data.qq.QqSkipReason
 import com.yty.localagent.domain.qq.QqConversationSummary
 import com.yty.localagent.domain.qq.QqPrompt
 import com.yty.localagent.service.QqBotService
@@ -33,6 +34,7 @@ data class QqUiState(
     val llm: LlmState = LlmState.Idle,
     val modelCapabilities: ModelCapabilities? = null,
     val selectedModelName: String? = null,
+    val selectionLoaded: Boolean = false,
     val summaries: List<QqConversationSummary> = emptyList(),
     val saving: Boolean = false,
     val clearing: Boolean = false,
@@ -89,14 +91,27 @@ class QqViewModel(application: Application) : AndroidViewModel(application) {
             llm.state.collect { state ->
                 _ui.update { it.copy(llm = state) }
                 // 模型刚就绪时清掉上一次「未加载/模型不可用」的旧状态，避免状态卡残留误导。
-                if (state is LlmState.Ready && container.qqStatus.status.value.modelError != null) {
-                    container.qqStatus.update { it.copy(modelError = null) }
+                if (state is LlmState.Ready) {
+                    container.qqStatus.update { status ->
+                        val modelRelatedSkip = status.lastSkip == QqSkipReason.MODEL_UNAVAILABLE ||
+                            status.lastSkip == QqSkipReason.MODEL_BUSY
+                        if (status.modelError != null || modelRelatedSkip) {
+                            status.copy(
+                                modelError = null,
+                                lastSkip = if (modelRelatedSkip) null else status.lastSkip,
+                            )
+                        } else {
+                            status
+                        }
+                    }
                 }
             }
         }
         viewModelScope.launch {
             modelStore.selected.collect { model ->
-                _ui.update { it.copy(selectedModelName = model?.name) }
+                _ui.update {
+                    it.copy(selectedModelName = model?.name, selectionLoaded = true)
+                }
             }
         }
         viewModelScope.launch {

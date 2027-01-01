@@ -58,8 +58,9 @@ class RootViewModel(application: Application) : AndroidViewModel(application) {
         if (!state.selectionLoaded) return
         // 每个进程只判断一次：空闲时询问；正在加载/已加载/上次失败都不重复弹，
         // 失败留给各功能页的状态条重试。
+        // 不能读 _ui.value.llm：selected 的首次发射可能早于 llm.state 收集器，那时还是默认 Idle。
         promptEvaluated = true
-        if (state.llm is LlmState.Idle) {
+        if (localLlm.state.value is LlmState.Idle) {
             _ui.update { it.copy(showModelPrompt = true) }
         }
     }

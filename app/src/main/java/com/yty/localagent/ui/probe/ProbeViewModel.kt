@@ -436,6 +436,10 @@ class ProbeViewModel(application: Application) : AndroidViewModel(application) {
                 if (verifyHash) store.verify(model) else store.inspect(model)
             }
             result.onSuccess { inspection ->
+                if (_ui.value.selected?.path == model.path) {
+                    // 换了更小上下文的模型后，把设置档位夹到模型允许范围，避免设置和实际生效值不一致。
+                    clampContextToModel(inspection.maxContextTokens)
+                }
                 _ui.update {
                     if (it.selected?.path == model.path) {
                         it.copy(inspection = inspection, verifying = false)
@@ -456,6 +460,15 @@ class ProbeViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
         }
+    }
+
+    private fun clampContextToModel(modelMaxContext: Int) {
+        if (modelMaxContext <= 0) return
+        if (settings.contextTokens.value <= modelMaxContext) return
+        val allowed = LlmLimits.CONTEXT_TOKEN_OPTIONS
+            .filter { it <= modelMaxContext }
+            .maxOrNull() ?: return
+        settings.setContextTokens(allowed)
     }
 
     private fun getString(resId: Int, vararg args: Any): String =

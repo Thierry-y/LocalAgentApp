@@ -4,6 +4,10 @@ import android.text.format.Formatter
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -74,8 +78,10 @@ fun ProbeScreen(
 
     Scaffold(
         modifier = Modifier.fillMaxSize(),
-        // 底部导航由 App 外壳统一处理；这里只避让输入法，不重复加系统导航栏 inset。
-        contentWindowInsets = WindowInsets.ime,
+        // 底部导航由 App 外壳统一处理；只避让横向系统栏/刘海与输入法，不重复加底部导航栏 inset。
+        contentWindowInsets = WindowInsets.safeDrawing
+            .only(WindowInsetsSides.Horizontal)
+            .union(WindowInsets.ime),
         topBar = {
             TopAppBar(
                 title = { Text(stringResource(R.string.settings_title)) },

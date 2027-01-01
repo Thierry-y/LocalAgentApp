@@ -8,6 +8,9 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -97,8 +100,8 @@ fun InboxScreen(
 
     Scaffold(
         modifier = Modifier.fillMaxSize(),
-        // 底部导航由 App 外壳统一处理；这里不再重复加系统导航栏 inset。
-        contentWindowInsets = WindowInsets(0),
+        // 底部导航由 App 外壳统一处理；内容只避让横向系统栏/刘海，竖屏键盘由页面自己处理。
+        contentWindowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal),
         topBar = {
             TopAppBar(
                 title = { Text(stringResource(R.string.inbox_title)) },
