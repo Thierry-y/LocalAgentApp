@@ -324,6 +324,9 @@ class QqBotRuntime(
         val persona = settings.persona()
         val customPersona = !QqPrompt.isDefaultPersona(persona)
         val customIdentity = if (customPersona) QqPrompt.customIdentity(persona) else null
+        if (customPersona) {
+            Log.i(TAG, "custom persona active, identityResolved=${customIdentity != null}")
+        }
         try {
             ensureModelForTurn()
             val conversation = repository.findOrCreateConversation(
@@ -453,6 +456,9 @@ class QqBotRuntime(
                 identityName = if (customPersona) customIdentity?.name else QqPrompt.IDENTITY_NAME,
                 fallbackAnswer = if (customPersona) customIdentity?.answer else null,
             )
+            if (finalReplyText != replyText) {
+                Log.i(TAG, "identity fallback rewritten")
+            }
             deliverReply(conversation.id, event, finalReplyText)
         } catch (e: CancellationException) {
             throw e

@@ -27,6 +27,7 @@ data class QqUiState(
     val enabled: Boolean = false,
     val limitPerMinute: Int = QqSettingsStore.DEFAULT_REPLY_LIMIT,
     val personaInput: String = QqPrompt.DEFAULT_PERSONA,
+    val personaSaved: String = QqPrompt.DEFAULT_PERSONA,
     val status: QqBotStatus = QqBotStatus(),
     val llm: LlmState = LlmState.Idle,
     val modelCapabilities: ModelCapabilities? = null,
@@ -73,6 +74,7 @@ class QqViewModel(application: Application) : AndroidViewModel(application) {
                     enabled = loaded.enabled,
                     limitPerMinute = loaded.limit,
                     personaInput = loaded.persona,
+                    personaSaved = loaded.persona,
                     selectedModelName = loaded.modelName,
                 )
             }
@@ -133,9 +135,11 @@ class QqViewModel(application: Application) : AndroidViewModel(application) {
 
     fun savePersona() {
         settings.setPersona(_ui.value.personaInput)
+        val saved = settings.persona()
         _ui.update {
             it.copy(
-                personaInput = settings.persona(),
+                personaInput = saved,
+                personaSaved = saved,
                 error = null,
                 message = app.getString(R.string.qq_persona_saved),
             )
@@ -144,9 +148,11 @@ class QqViewModel(application: Application) : AndroidViewModel(application) {
 
     fun resetPersona() {
         settings.setPersona(QqPrompt.DEFAULT_PERSONA)
+        val saved = settings.persona()
         _ui.update {
             it.copy(
-                personaInput = settings.persona(),
+                personaInput = saved,
+                personaSaved = saved,
                 error = null,
                 message = app.getString(R.string.qq_persona_reset_done),
             )

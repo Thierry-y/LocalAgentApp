@@ -37,7 +37,8 @@ class QqSettingsStore(context: Context) {
 
     fun setPersona(value: String) {
         val normalized = QqPrompt.normalizedPersona(value)
-        prefs.edit {
+        // 人设是用户显式点保存的，用同步提交确保进程被杀/覆盖安装前已经落盘。
+        prefs.edit(commit = true) {
             // 存成默认值等价于没设置，后续默认人设升级时还能跟着变。
             if (normalized == QqPrompt.DEFAULT_PERSONA) remove(KEY_PERSONA)
             else putString(KEY_PERSONA, normalized)

@@ -1,6 +1,6 @@
 # M7 QQ 机器人：真机验收交接
 
-> 代码状态：实现完成，`assembleDebug` / `testDebugUnitTest`（232 个 JVM 单测）/ `lintDebug` 通过。2026-12-30 第二轮修复了身份、多轮、后台断线；2026-12-31 第三轮修复了群聊复述、每条自称和 Markdown 符号，并补了身份/规则覆盖测试的空回复兜底；第四轮修复了大退后前台服务不退出；第五轮新增 QQ 自定义人设 Prompt，并修复自定义人设下模型自称 Gemma 的身份回退，等待复测。
+> 代码状态：实现完成，`assembleDebug` / `testDebugUnitTest`（234 个 JVM 单测）/ `lintDebug` 通过。2026-12-30 第二轮修复了身份、多轮、后台断线；2026-12-31 第三轮修复了群聊复述、每条自称和 Markdown 符号，并补了身份/规则覆盖测试的空回复兜底；第四轮修复了大退后前台服务不退出；第五轮新增 QQ 自定义人设 Prompt，并修复自定义人设下模型自称 Gemma 的身份回退；第六轮扩展身份问句识别并让人设同步落盘，用户真机确认人设 Prompt 能进入角色，等待整体验收。
 > 未完成：真机端到端验证、在真机输入 AppSecret、通知权限/电池白名单实测。
 > 计划：`docs/m7-qq-bot-plan.md`。开工锚点：`pre-m7`。
 
@@ -19,6 +19,22 @@
 - AppSecret 只在 QQ 页手动输入，Android Keystore 加密；不进 `local.properties` / BuildConfig / 仓库 / 日志。AppID 默认 `1906859639`。
 - 独立 Room 表 `qq_conversations` / `qq_messages`（DB v9）；QQ 页显示最近会话摘要，不混现有聊天页。
 - 常驻通知、开机恢复（受 ROM 自启动限制）、服务级 PARTIAL_WAKE_LOCK + 生成/发送期间额外 hold；从最近任务划掉 App 会停止服务并移除通知；停止服务不释放全局 Gemma4（避免打断聊天页），但会释放唤醒锁。
+
+## 第六轮：身份问句识别与人设落盘（2026-12-31 / 2027-01-01，先看这里）
+
+真机诊断（adb 读取手机设置和 QQ 本地库）：
+
+- 用户更新后实际问的是“你谁”“你到底谁”；旧身份问句判断只认“你是谁”等少数固定说法，所以 `QqIdentityGuard` 没有触发，Gemma 4 的回复被原样入库。
+- 手机 `qq_bot.xml` 当时没有 `persona_prompt`，说明保存未落盘（或之后又被置回默认）；旧版保存提示在列表顶部，容易被键盘/滚动遮住。
+
+本轮修复：
+
+- 身份问句识别覆盖常见中英文变体（你谁/你到底谁/你究竟是谁/你叫啥/你是AI吗 等），并排除“哪个模型更好/推荐什么模型”等泛问，避免正常问答被硬改。
+- 人设保存改 `commit=true` 同步落盘；`QqUiState.personaSaved` + 人设卡显示“当前已保存：自定义人设/默认 LocalAgent”或“有未保存的修改”；第一句无法识别时保留红字提示。
+- 角色行为的主动力仍是 system prompt：自定义人设放在最顶部，要求完全进入角色（身份、性格、称呼、说话方式），在固定规则末尾再次强调，并提示历史里旧助手身份/语气不代表当前人设。身份 guard 只是防止模型自称 Gemma/Google/DeepSeek 或回退默认身份的兜底，不再被当成让角色生效的手段。
+- 日志新增 `custom persona active, identityResolved=...` 与 `identity fallback rewritten`，只记布尔/状态，不打印人设或消息内容。
+
+结果：用户真机复测反馈“能够顺利进入角色了，人设 prompts 基本 ok”。234 个 JVM 单测、`assembleDebug`、`lintDebug` 通过；APK 与手机已装版本同一 debug 签名，`adb install -r` 覆盖安装成功并保留数据。
 
 ## 第五轮：自定义人设 Prompt（2026-12-31，先看这里）
 

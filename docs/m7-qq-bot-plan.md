@@ -1,6 +1,6 @@
 # M7：QQ 机器人（群 @ / 单聊）
 
-> 状态：代码完成；2026-12-30 真机反馈（身份/多轮/后台断线）与 2026-12-31 反馈（群聊复述、每条自称、Markdown 符号、注入/改身份测试空回复、大退后停止服务、自定义人设及身份兜底）已修复，构建/单测/lint 通过，等待复测。默认人设 `LocalAgent`，QQ 页可用自定义人设 Prompt（见 §18、§19）。
+> 状态：代码完成；2026-12-30 真机反馈（身份/多轮/后台断线）与 2026-12-31 反馈（群聊复述、每条自称、Markdown 符号、注入/改身份测试空回复、大退后停止服务、自定义人设及身份兜底、身份问句识别、人设保存落盘）已修复；用户真机确认人设 Prompt 能进入角色，构建/单测/lint 通过，等待整体验收。默认人设 `LocalAgent`，QQ 页可用自定义人设 Prompt（见 §18–§20）。
 > 开工锚点：`pre-m7`（`da4c603`）。方向变更必须先改本计划，再改代码。
 
 ## 0. 目标与用户确认的决策
@@ -258,7 +258,7 @@ GRADLE_USER_HOME="$PWD/.gradle-home" ANDROID_USER_HOME="$PWD/.android-home" \
 - **图片**：`ChatImageStore.importFile` 复用聊天页的 EXIF 旋转/缩放/JPEG 85 管线；QQ 附件只下载到 cache 后导入 `chat_images`。
 - **依赖/权限**：OkHttp 5.5.1；`POST_NOTIFICATIONS`、`FOREGROUND_SERVICE`、`FOREGROUND_SERVICE_REMOTE_MESSAGING`、`WAKE_LOCK`、`RECEIVE_BOOT_COMPLETED`、`ACCESS_NETWORK_STATE`、`REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`；`FOREGROUND_SERVICE_DATA_SYNC` 仍移除；`allowBackup=false`。
 - **实现口径说明**：单聊 `C2C_MESSAGE_CREATE` 也接通（原需求包含私聊）；限频按群/单聊分别计数且在入站判定；QQ 侧固定提示目前为中文（属于机器人对话内容，不是 UI 文案）；停止服务不释放全局模型，需要释放在模型探针页手动 Release；AppSecret 保存后新值在下次取 token/网关重连时生效，若要立即生效可关闭再开启服务。
-- **验证**：`./gradlew :app:assembleDebug :app:testDebugUnitTest :app:lintDebug --no-daemon` 通过（232 个 JVM 单测，0 失败；lint 0 error）；真机端到端未执行。
+- **验证**：`./gradlew :app:assembleDebug :app:testDebugUnitTest :app:lintDebug --no-daemon` 通过（234 个 JVM 单测，0 失败；lint 0 error）；真机端到端未执行。
 
 ## 14. 真机反馈修复（2026-12-30 第二轮）
 
@@ -335,3 +335,19 @@ GRADLE_USER_HOME="$PWD/.gradle-home" ANDROID_USER_HOME="$PWD/.android-home" \
 - 空人设仍回默认，最长 1000 字；固定 QQ 规则仍追加并优先。
 
 测试：`QqPromptTest` 新增第一句推导、常见句式（你叫/英文/从现在开始/人设：你是/你的角色是）、默认值与长度；`QqIdentityGuardTest` 新增自定义人设 Gemma 泄漏、回退 LocalAgent、正确自定义身份保留；共 232 个 JVM 单测。构建/单测/lint 通过。
+
+## 20. 身份问句识别与人设持久化修复（2026-12-31）
+
+真机反馈 + adb 诊断：
+
+- 手机上实际测试时问的是“你谁”“你到底谁”，旧 `QqIdentityGuard.isIdentityQuestion` 只认“你是谁”等固定说法，身份兜底没有触发，Gemma 4 的回复被原样记入 QQ 库。
+- 手机 `qq_bot.xml` 中没有 `persona_prompt`，说明当时人设没有落盘（或之后又被置回默认）；旧版保存提示在页面顶部，容易被忽略。
+
+修复：
+
+- 身份问句识别扩展到常见中英文变体（你谁/你到底谁/你究竟是谁/你叫啥/你是AI吗 等），同时避免把“哪个模型更好/推荐什么模型”这类泛问误判为身份问题。
+- `QqSettingsStore.setPersona` 改用 `commit=true` 同步落盘；`QqUiState.personaSaved` 记录已保存人设，人设卡显示“当前已保存：自定义人设/默认 LocalAgent”或“有未保存的修改”。
+- 人设生效的主机制仍是 system prompt：自定义人设放在 system prompt 顶部；要求完全进入角色（身份、性格、称呼、说话方式），规则末尾再次强调，并提示历史中旧助手身份/语气不代表当前人设。身份 guard 只是防模型自称 Gemma/Google/DeepSeek 或回退默认身份的兜底，不是“只改名字”。
+- `QqBotRuntime` 增加不含内容的调试日志：`custom persona active, identityResolved=...`、`identity fallback rewritten`，方便真机确认。
+
+真机确认：用户复测反馈“能够顺利进入角色了，人设 prompts 基本 ok”。测试：234 个 JVM 单测、`assembleDebug`、`lintDebug` 通过；APK 与手机已装版本同为同一 debug 签名，`adb install -r` 覆盖安装成功并保留数据。

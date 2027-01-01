@@ -405,6 +405,9 @@
     <string name="qq_persona_hint">默认是 LocalAgent，可直接改写成想要的人设（例如“你是小美，一个爱吐槽但靠谱的助手”）。这里只写人设；纯文本、不复述、不 @ 等 QQ 固定规则仍由 App 追加，最多 %1$d 字。内容只保存在本机，下一条 QQ 消息生效。建议第一句写成“你是……”；模型自称 Gemma 等时 App 会用这句做身份兜底。</string>
     <string name="qq_persona_identity_warning">第一句没有识别到“你是/你叫……”。模型自称 Gemma 等时 App 无法改回你的人设；建议第一句写成“你是[名字]，一个……”。</string>
     <string name="qq_persona_count">已输入 %1$d/%2$d</string>
+    <string name="qq_persona_unsaved">有未保存的修改</string>
+    <string name="qq_persona_current_default">当前已保存：默认 LocalAgent</string>
+    <string name="qq_persona_current_custom">当前已保存：自定义人设</string>
     <string name="qq_persona_save">保存人设</string>
     <string name="qq_persona_reset">恢复默认</string>
     <string name="qq_persona_saved">人设已保存，下一条 QQ 消息生效。</string>

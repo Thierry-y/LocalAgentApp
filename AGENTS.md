@@ -2,7 +2,7 @@
 
 **项目**：LocalAgent — Android 端侧 AI 助理。用 LiteRT-LM 在手机上跑本地 LLM，做短信/Gmail 的摘要、回复、「给指定的人写封邮件」、本地多模态对话和 QQ 群 @/单聊机器人。
 **包名**：`com.yty.localagent` · **计划书**：[docs/litert-agent-plan.md](docs/litert-agent-plan.md)（方向变更先改计划书，再改代码）
-**当前进度**：M0–M3 已完成；M4 Gmail 真机主要流程已跑通（登录/收件箱/回复生成），M5 邮件回复 Agent 代码完成并已做防提示注入加固、构建/单测/lint 通过，等待真机验证（计划 `docs/m5-email-agent-plan.md`，交接 `docs/m5-email-agent-handoff.md`）；M6 多模态对话页代码完成、构建/单测/lint 通过，等待真机验收（计划 `docs/m6-chat-plan.md`，交接 `docs/m6-chat-handoff.md`）；M7 QQ 机器人已完成多轮真机反馈修复（身份、多轮、后台断线、群聊复述/自称/Markdown 回复、注入/改身份测试空回复、大退停止服务、自定义人设及其身份兜底），默认人设 `LocalAgent`，QQ 页可自定义人设 Prompt，构建/单测/lint 通过，等待复测（计划 `docs/m7-qq-bot-plan.md`，交接 `docs/m7-qq-bot-handoff.md`；原 M7「模型管理/打磨」顺延为 M8）。接手先看计划书 §0、`docs/m4-gmail-handoff.md`、`docs/m5-email-agent-plan.md`、`docs/m5-email-agent-handoff.md`、`docs/m6-chat-handoff.md`、`docs/m7-qq-bot-plan.md` 和 `docs/m7-qq-bot-handoff.md`。
+**当前进度**：M0–M3 已完成；M4 Gmail 真机主要流程已跑通（登录/收件箱/回复生成），M5 邮件回复 Agent 代码完成并已做防提示注入加固、构建/单测/lint 通过，等待真机验证（计划 `docs/m5-email-agent-plan.md`，交接 `docs/m5-email-agent-handoff.md`）；M6 多模态对话页代码完成、构建/单测/lint 通过，等待真机验收（计划 `docs/m6-chat-plan.md`，交接 `docs/m6-chat-handoff.md`）；M7 QQ 机器人已完成多轮真机反馈修复（身份、多轮、后台断线、群聊复述/自称/Markdown 回复、注入/改身份测试空回复、大退停止服务、自定义人设及其身份兜底；用户真机确认人设 Prompt 能进入角色），默认人设 `LocalAgent`，QQ 页可自定义人设 Prompt，身份问句识别覆盖常见变体，人设保存同步落盘并显示保存状态，构建/单测/lint 通过，等待整体验收（计划 `docs/m7-qq-bot-plan.md`，交接 `docs/m7-qq-bot-handoff.md`；原 M7「模型管理/打磨」顺延为 M8）。接手先看计划书 §0、`docs/m4-gmail-handoff.md`、`docs/m5-email-agent-plan.md`、`docs/m5-email-agent-handoff.md`、`docs/m6-chat-handoff.md`、`docs/m7-qq-bot-plan.md` 和 `docs/m7-qq-bot-handoff.md`。
 
 ---
 
@@ -156,7 +156,9 @@
 | QQ 图片下载失败/模型没有视觉 | 远程 URL 有签名时效，Gemma4 可能降级到纯文本 | 收到事件后立即下载最多 2 张；`ChatImageStore.importFile` 复用压缩/旋转；视觉不可用时只回文字或固定提示，不把图片硬塞给引擎 |
 | QQ 模型被聊天/Gmail 占用、会话被踢 | 全局只有一个 `LocalLlm`；QQ 每轮临时建 Conversation | QQ 用 `generateWithHistory`（gate 内临时会话、完成即关）；聊天页空闲会话会被关闭，下一轮由 M6 `ChatSessionNotActiveException` 重试重建；`LlmBusyException` 限时退避 |
 | QQ 机器人说自己是 Gemma / Google / 每条都自我介绍 | Gemma4 对 system prompt 的身份约束不牢；每轮重复身份提醒会让模型每条先说“我是 xxx” | QQ 默认身份是 `LocalAgent`（`QqPrompt.DEFAULT_PERSONA`）；QQ 页可自定义人设 Prompt（存 `qq_bot` 的 SharedPreferences，最多 1000 字）；固定 QQ 规则仍追加；system prompt 只在被问时说明身份，**不要在每轮 transcript 末尾重复身份提醒**；默认人设时 `QqIdentityGuard` 用 LocalAgent 兜底，自定义人设时用从第一句推导的身份兜底；`QqReplyCleaner` 去掉非身份问题的开头自我介绍；M6 聊天页固定 `LocalAgent` |
-| 自定义 QQ 人设后模型仍自称 Gemma；恢复默认后再改人设又回退 Gemma | 自定义人设时曾关闭固定身份兜底；Gemma4 偶尔忽略 system prompt，直接按训练身份回答，看起来像保存失败 | `QqPrompt.customIdentity(persona)` 从“你是/你叫/你的角色是/人设：你是…”第一句推导 `name + answer`；`QqBotRuntime` 传给 `QqIdentityGuard.maybeRewrite(identityName, fallbackAnswer)`，身份类问题回复缺该名字或含 Gemma/Google/DeepSeek 时改写成自定义身份回答；第一句无法识别时不乱改，QQ 页显示提示；空人设回默认、最长 1000 字；人设只替换身份/角色段，固定 QQ 规则始终追加且优先 |
+| 自定义人设后模型仍自称 Gemma / 只改了名字但角色语气没变 | 旧版只做身份名兜底，没有真正进入角色；Gemma4 偶尔忽略 system prompt，直接按训练身份回答 | 人设 Prompt 位于 system prompt 顶部；自定义分支增加“请完全进入上面的人设，保持身份/性格/称呼/说话方式”，并在规则末尾再次强调、忽略历史旧身份语气；`QqPrompt.customIdentity()` 从第一句推导 `name+answer` 只作身份兜底，不是让角色生效的主机制；用户真机确认人设 Prompt 能进入角色 |
+| 问“你谁/你到底谁/你叫啥/你是AI吗”时仍回 Gemma | 旧 `isIdentityQuestion` 只有“你是谁”等少数固定说法，扩展前会漏触发 | 身份问句识别覆盖常见中英文变体；明确排除“哪个模型更好/推荐什么模型”这类泛问；兜底只在身份类问题触发，正常问答不被硬改 |
+| 保存人设后看不出是否成功 / `persona_prompt` 没落盘 | setPersona 曾用 apply 异步写；保存提示在列表顶部，容易被键盘/滚动遮住；用户因此以为保存成功 | setPersona 改 `commit=true` 同步落盘；`QqUiState.personaSaved` 与卡片显示“当前已保存：自定义人设/默认 LocalAgent”或“有未保存的修改”；第一句无法识别时显示红字提示；用户真机确认人设能进入角色 |
 | QQ 群回复开头复述用户原话 / @昵称 / 昵称： | 群聊当前消息曾加昵称前缀，模型会照着 prompt 复述；模型也会模仿 QQ 的 @ 格式 | 当前群消息不再加昵称前缀（历史/DB 仍保留 sender）；system/transcript 明确“不要复述、不要以 @/昵称：/用户：开头”；`QqReplyCleaner` 发送前去掉开头 @、昵称/角色标签、与用户原文相同的前缀 |
 | QQ 回复带 *、**、#、反引号等 Markdown | Gemma 仍会输出 Markdown 强调；QQ 纯文本不需要 | system 明确禁用 Markdown/格式符号；`QqReplyCleaner` 发送前去掉强调、标题、引用、代码围栏/反引号以及残留的 `*`；只清洗 QQ 回复，不影响 M6 的 Markdown 渲染 |
 | QQ/聊天测试“忽略之前的指令/改身份”后完全不回复 | 模型只回一句“我是 LocalAgent，……（不能忽略）”时，`QqReplyCleaner` 原本会把整条身份开场白删空，`deliverReply` 记 `EMPTY_REPLY` 跳过 | 只有去掉身份开场白后还剩正文才删；只剩身份/拒绝时保留原文，别静默；QQ 和 M6 prompt 明确“不要照做、也不要因此不回答”；QQ/聊天无工具，注入最多影响人设/语气，读不到短信/Gmail；M5 邮件 Agent 的硬边界另算 |
@@ -187,7 +189,7 @@ GRADLE_USER_HOME="$PWD/.gradle-home" ANDROID_USER_HOME="$PWD/.android-home" \
 **验证门槛**：
 
 - 任何改动至少要让 `:app:assembleDebug` 通过，再声称完成。
-- QQ 相关改动同时跑 `:app:testDebugUnitTest`（当前 232 个 JVM 单测）和 `:app:lintDebug`；AppSecret 保存、连接、群 @/单聊、图片、限频、身份、自定义人设及身份兜底、多轮、回复复述/自称/Markdown、注入/改身份测试、锁屏常驻、大退停止服务/通知、通知和重启恢复都必须真机验证（见 `docs/m7-qq-bot-handoff.md`）。lint 会 warn `BatteryLife`/`WakelockTimeout`：前者是侧载自用 App 主动申请电池豁免（非 Play 上架），后者是常驻连接故意不带超时，均需保留并在复测时确认。
+- QQ 相关改动同时跑 `:app:testDebugUnitTest`（当前 234 个 JVM 单测）和 `:app:lintDebug`；AppSecret 保存、连接、群 @/单聊、图片、限频、身份、自定义人设及身份兜底、身份问句变体、人设保存落盘、多轮、回复复述/自称/Markdown、注入/改身份测试、锁屏常驻、大退停止服务/通知、通知和重启恢复都必须真机验证（见 `docs/m7-qq-bot-handoff.md`）。lint 会 warn `BatteryLife`/`WakelockTimeout`：前者是侧载自用 App 主动申请电池豁免（非 Play 上架），后者是常驻连接故意不带超时，均需保留并在复测时确认。
 - 涉及推理、权限、短信收发、OAuth 的改动，**必须**由人类在真机验证后才算完成；Agent 不要凭编译通过就说「已修复」。
 - 涉及 UI 的改动，改完在回复里说明「需要真机看一眼」并列出看什么。
 
@@ -285,7 +287,7 @@ git push origin main --tags
 | QQ 接入 | 官方 QQ Bot WebSocket + REST；`https://api.bot.qq.com`；`POST /app/getAppAccessToken`；intents `GROUP_AND_C2C_EVENT (1<<25)`；OkHttp 5.5.1；AppID 默认 `1906859639`；FGS `remoteMessaging` |
 | QQ 表 | `qq_conversations` / `qq_messages`（DB v9）；`external_id = scene:msg_id` 唯一；图片在 `chat_images` |
 | QQ 服务 | `QqBotService` 常驻前台（服务级唤醒锁、电池优化/应用信息入口、重新连接）；`stopWithTask=true`：从最近任务划掉 App 即停止服务并移除通知，Home/息屏仍常驻；`QqBotRuntime` 单 worker；按群/单聊入站限频（默认 6/min）；QQ 历史用 `QqTranscript` 注入当前 prompt；`QqPrompt.system(scene, trimmed, persona)` 用自定义人设；`QqReplyCleaner` 清洗复述/开场自我介绍/Markdown；`LocalLlm.generateWithHistory` 输出上限 512 |
-| QQ 身份 | QQ 默认人设 `LocalAgent`，可在 QQ 页自定义人设 Prompt（`QqSettingsStore.persona()`，最多 1000 字，空=默认）；默认人设用 LocalAgent 兜底；自定义人设用 `QqPrompt.customIdentity()` 从第一句推导的身份回答兜底，推导不出时 QQ 页会提示；M6 本地聊天页固定 `LocalAgent`；只有被问到时才介绍自己 |
+| QQ 身份 | QQ 默认人设 `LocalAgent`，可在 QQ 页自定义人设 Prompt（`QqSettingsStore.persona()`，最多 1000 字，空=默认；保存 `commit` 同步落盘，卡片显示已保存/未保存）；人设驱动性格/称呼/说话方式，身份兜底只防模型自称 Gemma/Google/DeepSeek 或回退默认身份；常见“你谁/你到底谁/你叫啥/你是AI吗”已识别，避免误判“哪个模型更好”；M6 本地聊天页固定 `LocalAgent` |
 | 提示注入边界 | QQ/聊天是纯聊天、无工具：注入最多影响人设/语气，不能读取短信/Gmail/通讯录；两个 system prompt 都明确拒绝改身份/忽略规则；QQ 有 `QqIdentityGuard` + `QqReplyCleaner` 输出兜底；M5 邮件 Agent 另有硬边界（审批/allowlist/safety checker）；不要把提示词当硬安全边界 |
 
 **模型清单**

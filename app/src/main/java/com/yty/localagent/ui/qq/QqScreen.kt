@@ -338,6 +338,21 @@ private fun PersonaCard(
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        val personaDirty = state.personaInput.trim() != state.personaSaved.trim()
+        val personaStatus = when {
+            personaDirty -> R.string.qq_persona_unsaved
+            state.personaSaved == QqPrompt.DEFAULT_PERSONA -> R.string.qq_persona_current_default
+            else -> R.string.qq_persona_current_custom
+        }
+        Text(
+            text = stringResource(personaStatus),
+            style = MaterialTheme.typography.bodySmall,
+            color = if (personaDirty) {
+                MaterialTheme.colorScheme.error
+            } else {
+                MaterialTheme.colorScheme.primary
+            },
+        )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = onSave) {
                 Text(stringResource(R.string.qq_persona_save))

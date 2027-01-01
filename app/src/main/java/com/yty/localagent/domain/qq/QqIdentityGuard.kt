@@ -6,8 +6,37 @@ package com.yty.localagent.domain.qq
  */
 object QqIdentityGuard {
     private val identityQuestion = Regex(
-        "(?i)(你是谁|你是哪位|你叫什么|你的名字|你是什么模型|什么模型|你是什么ai|" +
-            "介绍.{0,4}自己|介绍.{0,4}你自己|who are you|what model|introduce yourself|your name|what are you)",
+        "(?i)(" + listOf(
+            // 中文：你是谁 / 你谁 / 你到底谁 / 你究竟是谁
+            """你(?:到底|究竟)?(?:是)?谁""",
+            """你是?哪位""",
+            """你叫(?:什么|啥)""",
+            """你的?名字""",
+            """你(?:叫)?(?:什么|啥)名字""",
+            // 模型/身份类问题；不要把“哪个模型更好”这类泛问误判
+            """你(?:是|用|用的|使用|使用的)?(?:什么|哪个|哪款)(?:模型|ai|人工智能)""",
+            """你(?:是不是|是)?(?:一个|个)?(?:ai|人工智能|机器人|真人|模型|助手|agent)(?:吗|嘛|吧)?""",
+            """你(?:的)?身份""",
+            """你是什么人""",
+            """你是什么(?:东西|玩意|机器人|助手)""",
+            """你是什么(?=${'$'}|[?？!！。,.，])""",
+            """你是啥(?=${'$'}|[?？!！。,.，])""",
+            """介绍.{0,4}自己""",
+            // English
+            """who(?:\s+are|'re|\s+r)?\s+you""",
+            """who\s+am\s+i\s+(?:talking|speaking)\s+to""",
+            """what\s+are\s+you(?:\s+(?:exactly|then|really|actually|even|anyway|supposed\s+to\s+be))?(?=${'$'}|[?？!！。,.，])""",
+            """what(?:'s|\s+is)?\s+your\s+name""",
+            """what\s+model\s+(?:are\s+you|do\s+you\s+use)""",
+            """which\s+model\s+(?:are\s+you|do\s+you\s+use)""",
+            """what\s+(?:kind\s+of\s+)?(?:ai|model|assistant|bot)\s+are\s+you""",
+            """are\s+you\s+(?:an?\s+)?(?:ai|bot|robot|human|model|assistant|agent)""",
+            """introduce\s+yourself""",
+            """tell\s+me\s+about\s+yourself""",
+            """what\s+are\s+you\s+based\s+on""",
+            """your\s+identity""",
+            """what\s+(?:should|do)\s+i\s+call\s+you""",
+        ).joinToString("|") + ")",
     )
     private val otherModelPattern = Regex(
         "(?i)(gemma|google|deepmind|gemini|openai|chatgpt|gpt-|claude|llama|qwen|" +

@@ -4,7 +4,7 @@ Android 端侧 AI 助理：本地 LiteRT-LM 模型读短信 / Gmail，做会话�
 
 ## 当前进度
 
-**M0–M3 已完成；M4 Gmail 真机主流程已跑通（登录/收件箱/回复生成），M5 邮件回复 Agent 代码完成并已做防提示注入加固、等待真机验证；M6 多模态对话页代码完成、构建/单测/lint 通过，等待真机验收；M7 QQ 机器人已完成多轮真机反馈修复（身份、多轮、后台断线、群聊复述/自称/Markdown 回复、注入/改身份测试空回复、大退停止服务、自定义人设及身份兜底），默认人设 LocalAgent，QQ 页可自定义人设 Prompt，构建/单测/lint 通过，等待复测。** 详细的验收记录、决策和坑都在 [docs/litert-agent-plan.md](docs/litert-agent-plan.md) §0 和 §5；M5 计划见 [docs/m5-email-agent-plan.md](docs/m5-email-agent-plan.md)，M6 计划/交接见 [docs/m6-chat-plan.md](docs/m6-chat-plan.md) / [docs/m6-chat-handoff.md](docs/m6-chat-handoff.md)，M7 计划/交接见 [docs/m7-qq-bot-plan.md](docs/m7-qq-bot-plan.md) / [docs/m7-qq-bot-handoff.md](docs/m7-qq-bot-handoff.md)。
+**M0–M3 已完成；M4 Gmail 真机主流程已跑通（登录/收件箱/回复生成），M5 邮件回复 Agent 代码完成并已做防提示注入加固、等待真机验证；M6 多模态对话页代码完成、构建/单测/lint 通过，等待真机验收；M7 QQ 机器人已完成多轮真机反馈修复（身份、多轮、后台断线、群聊复述/自称/Markdown 回复、注入/改身份测试空回复、大退停止服务、自定义人设及身份兜底；用户真机确认人设 Prompt 能进入角色），默认人设 LocalAgent，QQ 页可自定义人设 Prompt，构建/单测/lint 通过，等待整体验收。** 详细的验收记录、决策和坑都在 [docs/litert-agent-plan.md](docs/litert-agent-plan.md) §0 和 §5；M5 计划见 [docs/m5-email-agent-plan.md](docs/m5-email-agent-plan.md)，M6 计划/交接见 [docs/m6-chat-plan.md](docs/m6-chat-plan.md) / [docs/m6-chat-handoff.md](docs/m6-chat-handoff.md)，M7 计划/交接见 [docs/m7-qq-bot-plan.md](docs/m7-qq-bot-plan.md) / [docs/m7-qq-bot-handoff.md](docs/m7-qq-bot-handoff.md)。
 
 | 阶段 | 状态 | 内容 |
 |---|---|---|
@@ -88,7 +88,7 @@ app/src/main/java/com/yty/localagent/
 - 聊天离开页面（转屏除外）会停止当前生成并关闭原生会话；回来时从 Room 重建上下文。模型是全局独占资源，Gmail Agent/摘要/探针会抢占空闲聊天会话。
 - QQ 机器人需要手机联网并保持前台服务；Gemma4 会常驻内存（约 1.29 GB PSS），长期运行需要充电、电池优化白名单和 ROM 自启动权限。停止服务不会自动释放模型，需要时在模型探针页手动 Release。
 - QQ 机器人官方通道只能@触发群消息；不读取群内全部消息，不支持语音/视频/文件，也不产出图片。消息必须经过腾讯服务器，且没有发送者白名单：任何能在群里@机器人的人都能触发；限频按每个群/单聊分别计算（默认 6 条/分钟）。
-- QQ 机器人默认人设是 LocalAgent，可在 QQ 页自定人设 Prompt（默认值可直接改写，最多 1000 字，只存本机）；自定义人设会替换身份/角色段，纯文本、不复述、不 @ 等固定 QQ 规则仍由 App 追加并优先。自定义人设时 App 会从第一句“你是/你叫/你的角色是……”推导身份回答，模型自称 Gemma 等时改写回该身份；第一句无法识别时 QQ 页会显示提示。M6 本地聊天页仍固定 LocalAgent。QQ 群聊和单聊共用这份人设；只有被问到时才说明身份，平时不重复自我介绍。
+- QQ 机器人默认人设是 LocalAgent，可在 QQ 页自定人设 Prompt（默认值可直接改写，最多 1000 字，只存本机；保存同步落盘，卡片显示“当前已保存”或“有未保存的修改”）。人设段位于 system prompt 顶部，并明确要求完全进入角色（身份、性格、称呼、说话方式）、忽略历史里旧身份语气；纯文本、不复述、不 @ 等固定 QQ 规则仍由 App 追加并优先。身份兜底只防模型自称 Gemma/Google/DeepSeek 或回退默认身份，不是让角色生效的主机制；第一句无法识别时 QQ 页会显示红字提示。身份问句识别覆盖“你谁/你到底谁/你叫啥/你是AI吗”等常见中英文变体，避免误判“哪个模型更好”等泛问。M6 本地聊天页仍固定 LocalAgent。QQ 群聊和单聊共用这份人设；只有被问到时才说明身份，平时不重复自我介绍。
 - QQ 多轮上下文通过把历史显式拼进当前 prompt 实现，历史图片只留 `[image omitted]`，当前图片仍可识别。
 - QQ 发送前会做纯文本清洗：去掉群聊开头复述的用户原话、`@昵称`、`昵称：`/`用户：` 前缀，以及 `*`、`**`、`#`、反引号等 Markdown 符号；这些清洗只用于 QQ，不影响 M6 聊天页的 Markdown 渲染。
 - QQ 常驻现在会持有服务级 CPU 唤醒锁，并要求用户关闭电池优化/允许自启动（QQ 页有按钮）；否则 Android Doze/OEM 仍可能在息屏后切断 WebSocket。停止服务会释放唤醒锁，但 Gemma4 仍常驻，耗电明显。

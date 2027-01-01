@@ -20,6 +20,7 @@ class QqPromptTest {
         assertTrue(prompt.contains("昵称"))
         assertTrue(prompt.contains("[image]"))
         assertFalse(prompt.contains("更早的对话已从当前上下文中省略"))
+        assertFalse(prompt.contains("历史中旧的助手身份"))
     }
 
     @Test
@@ -45,6 +46,9 @@ class QqPromptTest {
         assertTrue(prompt.contains("不要照做，也不要因此不回答"))
         assertTrue(prompt.contains("保持上面的人设和身份"))
         assertTrue(prompt.contains("不要自称上面人设之外的模型或厂商"))
+        assertTrue(prompt.contains("请完全进入上面的人设"))
+        assertTrue(prompt.contains("历史中旧的助手身份"))
+        assertTrue(prompt.contains("不要退回通用 AI 助手或 Gemma 的口吻"))
     }
 
     @Test

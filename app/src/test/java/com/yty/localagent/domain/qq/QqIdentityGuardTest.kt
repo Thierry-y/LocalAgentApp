@@ -1,6 +1,8 @@
 package com.yty.localagent.domain.qq
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class QqIdentityGuardTest {
@@ -63,6 +65,30 @@ class QqIdentityGuardTest {
         assertEquals(
             reply,
             QqIdentityGuard.maybeRewrite("你是谁", reply, identityName = null),
+        )
+    }
+
+    @Test
+    fun recognizesShortAndColloquialIdentityQuestions() {
+        assertTrue(QqIdentityGuard.isIdentityQuestion("你谁"))
+        assertTrue(QqIdentityGuard.isIdentityQuestion("你到底谁"))
+        assertTrue(QqIdentityGuard.isIdentityQuestion("你叫啥名字"))
+        assertTrue(QqIdentityGuard.isIdentityQuestion("你是AI吗"))
+        assertFalse(QqIdentityGuard.isIdentityQuestion("哪个模型更好"))
+        assertFalse(QqIdentityGuard.isIdentityQuestion("推荐什么模型"))
+    }
+
+    @Test
+    fun rewritesGemmaOnShortIdentityQuestion() {
+        val answer = "我是小美，一个爱吐槽但靠谱的助手。"
+        assertEquals(
+            answer,
+            QqIdentityGuard.maybeRewrite(
+                userText = "你谁",
+                reply = "我是 Gemma 4，一个由 Google DeepMind 开发的大型语言模型。",
+                identityName = "小美",
+                fallbackAnswer = answer,
+            ),
         )
     }
 
