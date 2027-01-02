@@ -2,6 +2,7 @@ package com.yty.localagent.domain.chat
 
 /**
  * 轻量 Markdown：只覆盖聊天回答里最常见的语法，不引入第三方渲染库。
+ * 支持标题、列表、引用、代码块、表格、行内粗斜体/代码/链接，以及 $...$ / $$...$$ / \(...\) / \[...\] 数学片段。
  * 不支持的语法按普通文本显示；解析失败也不能让消息消失。
  */
 sealed interface MarkdownBlock {
@@ -12,11 +13,20 @@ sealed interface MarkdownBlock {
     data class NumberedList(val items: List<String>) : MarkdownBlock
     data class Quote(val text: String) : MarkdownBlock
     data class Rule(val marker: Char) : MarkdownBlock
+    data class Math(val text: String) : MarkdownBlock
+    data class Table(
+        val headers: List<String>,
+        val rows: List<List<String>>,
+        val alignments: List<MarkdownTableAlignment>,
+    ) : MarkdownBlock
 }
+
+enum class MarkdownTableAlignment { LEFT, CENTER, RIGHT }
 
 /**
  * 行内样式片段。嵌套样式用布尔字段表达，例如粗体里的代码 = bold && code。
  * link 仅在链路里被识别，本期 UI 只做样式、不做点击跳转。
+ * math 表示 text 已经是 [MathText] 转好的可读数学文本。
  */
 data class InlineSpan(
     val text: String,
@@ -24,14 +34,17 @@ data class InlineSpan(
     val italic: Boolean = false,
     val code: Boolean = false,
     val link: String? = null,
+    val math: Boolean = false,
 )
 
 object MarkdownParser {
     private val headingRegex = Regex("^[ \\t]*(#{1,6})[ \\t]+(.*)$")
-    private val bulletRegex = Regex("^[ \\t]{0,3}[-*+][ \\t]+(.*)$")
-    private val orderedRegex = Regex("^[ \\t]{0,3}\\d+[.)][ \\t]+(.*)$")
-    private val quoteRegex = Regex("^[ \\t]{0,3}>[ \\t]?(.*)$")
-    private val ruleRegex = Regex("^[ \\t]{0,3}([-*_])(?:[ \\t]*\\1){2,}[ \\t]*$")
+    // 嵌套列表常见 2/4 空格缩进；这里统一接受任意缩进，先按平铺列表显示，至少不再露出 * 号。
+    private val bulletRegex = Regex("^[ \\t]*[-*+][ \\t]+(.*)$")
+    private val orderedRegex = Regex("^[ \\t]*\\d+[.)][ \\t]+(.*)$")
+    private val quoteRegex = Regex("^[ \\t]*>[ \\t]?(.*)$")
+    private val ruleRegex = Regex("^[ \\t]*([-*_])(?:[ \\t]*\\1){2,}[ \\t]*$")
+    private val tableSeparatorRegex = Regex("^:?-{3,}:?$")
 
     fun parseBlocks(markdown: String): List<MarkdownBlock> {
         val normalized = markdown.replace("\r\n", "\n").replace('\r', '\n')
@@ -61,6 +74,20 @@ object MarkdownParser {
                     language = language,
                     code = codeLines.joinToString("\n"),
                 )
+                continue
+            }
+
+            val displayMath = parseDisplayMath(lines, index)
+            if (displayMath != null) {
+                blocks += displayMath.first
+                index = displayMath.second
+                continue
+            }
+
+            val table = parseTable(lines, index)
+            if (table != null) {
+                blocks += table.first
+                index = table.second
                 continue
             }
 
@@ -114,7 +141,12 @@ object MarkdownParser {
             }
 
             val paragraph = ArrayList<String>()
-            while (index < lines.size && lines[index].isNotBlank() && !startsBlock(lines[index])) {
+            while (index < lines.size && lines[index].isNotBlank() && !startsBlock(lines, index)) {
+                paragraph += lines[index]
+                index++
+            }
+            // 兜底：避免任何未识别的块起始行导致 index 不前进。
+            if (paragraph.isEmpty()) {
                 paragraph += lines[index]
                 index++
             }
@@ -129,13 +161,174 @@ object MarkdownParser {
         return merge(raw)
     }
 
-    private fun startsBlock(line: String): Boolean =
-        line.trimStart().startsWith("```") ||
+    private fun startsBlock(lines: List<String>, index: Int): Boolean {
+        val line = lines[index]
+        val trimmed = line.trimStart()
+        return trimmed.startsWith("```") ||
+            parseDisplayMath(lines, index) != null ||
+            isTableStart(lines, index) ||
             headingRegex.matches(line) ||
             ruleRegex.matches(line) ||
             bulletRegex.matches(line) ||
             orderedRegex.matches(line) ||
             quoteRegex.matches(line)
+    }
+
+    // ---------------------------------------------------------------- display math
+
+    /**
+     * 只把「整行由 $$/\[ 开始，并在后续行的行尾由 $$/\] 闭合」当成数学块；
+     * 同一行闭合的 `$$...$$` 也支持。闭合后还有正文时交给行内解析，避免吞掉回答。
+     */
+    private fun parseDisplayMath(
+        lines: List<String>,
+        index: Int,
+    ): Pair<MarkdownBlock.Math, Int>? {
+        val first = lines[index].trimStart()
+        val open: String
+        val close: String
+        when {
+            first.startsWith("$$") -> {
+                open = "$$"
+                close = "$$"
+            }
+            first.startsWith("\\[") -> {
+                open = "\\["
+                close = "\\]"
+            }
+            else -> return null
+        }
+        val afterOpen = first.substring(open.length)
+        val sameLineEnd = afterOpen.indexOf(close)
+        if (sameLineEnd >= 0) {
+            if (afterOpen.substring(sameLineEnd + close.length).isNotBlank()) return null
+            val raw = afterOpen.substring(0, sameLineEnd)
+            if (raw.isBlank()) return null
+            return MarkdownBlock.Math(MathText.format(raw, display = true)) to (index + 1)
+        }
+
+        val body = StringBuilder()
+        if (afterOpen.isNotBlank()) body.append(afterOpen)
+        var i = index + 1
+        while (i < lines.size) {
+            val line = lines[i]
+            val end = line.indexOf(close)
+            if (end >= 0) {
+                if (line.substring(end + close.length).isNotBlank()) return null
+                if (body.isNotEmpty()) body.append('\n')
+                body.append(line.substring(0, end))
+                i++
+                val raw = body.toString().trim()
+                if (raw.isEmpty()) return null
+                return MarkdownBlock.Math(MathText.format(raw, display = true)) to i
+            }
+            if (body.isNotEmpty()) body.append('\n')
+            body.append(line)
+            i++
+        }
+        return null
+    }
+
+    // ---------------------------------------------------------------- tables
+
+    private fun parseTable(
+        lines: List<String>,
+        index: Int,
+    ): Pair<MarkdownBlock.Table, Int>? {
+        if (!isTableStart(lines, index)) return null
+        val headers = splitTableRow(lines[index]).toMutableList()
+        val separatorCells = splitTableRow(lines[index + 1])
+        val alignments = separatorCells.map(::parseAlignment).toMutableList()
+        val rows = ArrayList<List<String>>()
+        var columns = headers.size
+        var i = index + 2
+        while (i < lines.size) {
+            val line = lines[i]
+            if (line.isBlank() || !line.contains('|')) break
+            val cells = splitTableRow(line)
+            if (cells.size == 1 && cells[0].isEmpty()) break
+            columns = maxOf(columns, cells.size)
+            rows += cells
+            i++
+        }
+        while (headers.size < columns) headers += ""
+        while (alignments.size < columns) alignments += MarkdownTableAlignment.LEFT
+        val normalizedRows = rows.map { row ->
+            if (row.size >= columns) {
+                row.take(columns)
+            } else {
+                row + List(columns - row.size) { "" }
+            }
+        }
+        return MarkdownBlock.Table(headers, normalizedRows, alignments) to i
+    }
+
+    private fun isTableStart(lines: List<String>, index: Int): Boolean {
+        if (index + 1 >= lines.size) return false
+        val headerLine = lines[index]
+        val separatorLine = lines[index + 1]
+        if (!headerLine.contains('|') || !separatorLine.contains('|')) return false
+        val header = splitTableRow(headerLine)
+        val separator = splitTableRow(separatorLine)
+        if (header.isEmpty() || separator.isEmpty()) return false
+        if (header.size != separator.size) return false
+        return separator.all { tableSeparatorRegex.matches(it.trim()) }
+    }
+
+    private fun parseAlignment(cell: String): MarkdownTableAlignment {
+        val trimmed = cell.trim()
+        return when {
+            trimmed.startsWith(":") && trimmed.endsWith(":") -> MarkdownTableAlignment.CENTER
+            trimmed.endsWith(":") -> MarkdownTableAlignment.RIGHT
+            else -> MarkdownTableAlignment.LEFT
+        }
+    }
+
+    /**
+     * 按未转义的 | 切分表格行；反引号代码和 $...$ 数学片段里的 | 不当分隔符。
+     */
+    private fun splitTableRow(line: String): List<String> {
+        var raw = line.trim()
+        if (raw.startsWith("|")) raw = raw.substring(1)
+        if (raw.endsWith("|")) raw = raw.dropLast(1)
+        val cells = ArrayList<String>()
+        val current = StringBuilder()
+        var inCode = false
+        var inMath = false
+        var i = 0
+        while (i < raw.length) {
+            val c = raw[i]
+            when {
+                c == '\\' && i + 1 < raw.length -> {
+                    current.append(c).append(raw[i + 1])
+                    i += 2
+                }
+                c == '`' -> {
+                    inCode = !inCode
+                    current.append(c)
+                    i++
+                }
+                c == '$' && !inCode -> {
+                    inMath = !inMath
+                    current.append(c)
+                    i++
+                }
+                c == '|' && !inCode && !inMath -> {
+                    cells += current.toString().trim()
+                    current.clear()
+                    i++
+                }
+                else -> {
+                    current.append(c)
+                    i++
+                }
+            }
+        }
+        cells += current.toString().trim()
+        return cells
+    }
+
+    // ---------------------------------------------------------------- inline
 
     private fun parseInto(
         text: String,
@@ -159,6 +352,57 @@ object MarkdownParser {
 
         var i = 0
         while (i < text.length) {
+            val ch = text[i]
+
+            // 数学片段优先于强调/下划线解析，避免 x_1、a*b 被当成 Markdown。
+            if (ch == '$') {
+                val double = text.startsWith("$$", i)
+                val delimiter = if (double) "$$" else "$"
+                val start = i + delimiter.length
+                val end = findDollarEnd(text, start, delimiter)
+                if (end > start) {
+                    val raw = text.substring(start, end)
+                    if (raw.isNotBlank()) {
+                        flush()
+                        out += InlineSpan(
+                            text = MathText.format(raw, display = double),
+                            bold = bold,
+                            italic = italic,
+                            link = link,
+                            math = true,
+                        )
+                        i = end + delimiter.length
+                        continue
+                    }
+                }
+                buffer.append(ch)
+                i++
+                continue
+            }
+
+            if (ch == '\\' && i + 1 < text.length) {
+                val next = text[i + 1]
+                if (next == '(' || next == '[') {
+                    val close = if (next == '(') "\\)" else "\\]"
+                    val end = findCommandMathEnd(text, i + 2, close)
+                    if (end > i + 2) {
+                        val raw = text.substring(i + 2, end)
+                        if (raw.isNotBlank()) {
+                            flush()
+                            out += InlineSpan(
+                                text = MathText.format(raw, display = next == '['),
+                                bold = bold,
+                                italic = italic,
+                                link = link,
+                                math = true,
+                            )
+                            i = end + 2
+                            continue
+                        }
+                    }
+                }
+            }
+
             val triple = if (text.startsWith("***", i) || text.startsWith("___", i)) {
                 text.substring(i, i + 3)
             } else {
@@ -195,7 +439,6 @@ object MarkdownParser {
                 }
             }
 
-            val ch = text[i]
             if (ch == '*' || ch == '_') {
                 val end = text.indexOf(ch, i + 1)
                 if (end > i + 1 && isValidEmphasis(text, i, end, ch.toString())) {
@@ -251,6 +494,35 @@ object MarkdownParser {
             i++
         }
         flush()
+    }
+
+    private fun findDollarEnd(text: String, start: Int, delimiter: String): Int {
+        var i = start
+        while (i < text.length) {
+            val c = text[i]
+            if (c == '\n') return -1
+            if (c == '\\') {
+                i += 2
+                continue
+            }
+            if (delimiter == "$$" && text.startsWith("$$", i)) return i
+            if (delimiter == "$" && c == '$') {
+                if (i + 1 < text.length && text[i + 1] == '$') {
+                    i += 2
+                    continue
+                }
+                return i
+            }
+            i++
+        }
+        return -1
+    }
+
+    private fun findCommandMathEnd(text: String, start: Int, close: String): Int {
+        val end = text.indexOf(close, start)
+        if (end < 0) return -1
+        if (text.substring(start, end).contains('\n')) return -1
+        return end
     }
 
     /**

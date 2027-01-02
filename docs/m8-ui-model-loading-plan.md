@@ -10,6 +10,7 @@
 3. 加载进度：加载状态带阶段与进度条（估算值）。
 4. 外观：跟随系统 / 浅色 / 深色，持久化并即时生效。
 5. 首次使用且没有任何模型时，显示模型下载安装引导，选完文件后自动复制、检查并选中。
+6. 聊天 Markdown 支持表格与常见 LaTeX 数学公式，嵌套列表不再露出 `*`。
 
 ## 2. 设计要点
 
@@ -65,10 +66,19 @@
 - 浏览器下载的文件在公共「下载」目录，Android scoped storage 不允许应用静默读取；因此**不内置绕过许可的自动下载，也不申请 MANAGE_EXTERNAL_STORAGE**。
 - 没有选中记录但 `models/` 里已有模型文件时，`ModelStore.readSelected()` 自动回退到最新文件，不弹首次引导。
 
+### 2.8 聊天 Markdown 数学与表格
+
+- `MarkdownParser` 新增 `MarkdownBlock.Table`（表头/对齐/行）与行内/块级数学：`$...$`、`$$...$$`、`\(...\)`、`\[...\]`；表格分隔符要求 `| --- |` 形式，单元格可含数学片段或代码中的 `|`。
+- `MathText` 是纯 Kotlin 的轻量 LaTeX → Unicode 转换：`\mathbb{C}` → ℂ、`\frac{a+b}{c}` → `(a+b)/c`、`x^2` → x²、`\sum_{i=1}^{n}` → ∑ᵢ₌₁ⁿ，覆盖常见希腊字母/运算符/箭头/集合符号；矩阵环境按行输出，未知命令去掉反斜杠保留名字。
+- `MarkdownContent` 渲染数学块（serif 字体、浅色底、可横向滚动）与表格（按内容估算列宽、表头底色、对齐、横向滚动）。
+- 嵌套列表的缩进放宽到任意空格/Tab，先统一按平铺列表显示，避免用户看到 `*`。
+- 流式期间若表格分隔行或数学闭合符还没到，会先按普通文本显示；闭合后自动切换成对应块。
+- 不新增依赖；不是完整 LaTeX 排版，复杂环境/多行分式会按线性文本近似。
+
 ## 3. 主要文件
 
-- 新增：`core/settings/AppSettingsStore.kt`、`ui/RootViewModel.kt`、`ui/AppShell.kt`、`ui/components/AppIcons.kt`、`ui/components/ModelStatusStrip.kt`、`ui/onboarding/ModelInstallGuide.kt`。
-- 改：`ui/theme/*`、`core/llm/LlmState.kt`、`core/llm/LocalLlm.kt`、`core/llm/LlmLimits.kt`、`core/llm/ModelStore.kt`、`LocalAgentApplication.kt`、`MainActivity.kt`、`ui/probe/*`（变成「设置」页）、`ui/{chat,inbox,reply,gmail,qq}/*`、`data/qq/QqBotRuntime.kt`、`service/QqBotService.kt`、`res/values*/strings.xml`。
+- 新增：`core/settings/AppSettingsStore.kt`、`ui/RootViewModel.kt`、`ui/AppShell.kt`、`ui/components/AppIcons.kt`、`ui/components/ModelStatusStrip.kt`、`ui/onboarding/ModelInstallGuide.kt`、`domain/chat/MathText.kt`。
+- 改：`ui/theme/*`、`domain/chat/MarkdownParser.kt`、`ui/chat/MarkdownContent.kt`、`core/llm/LlmState.kt`、`core/llm/LocalLlm.kt`、`core/llm/LlmLimits.kt`、`core/llm/ModelStore.kt`、`LocalAgentApplication.kt`、`MainActivity.kt`、`ui/probe/*`（变成「设置」页）、`ui/{chat,inbox,reply,gmail,qq}/*`、`data/qq/QqBotRuntime.kt`、`service/QqBotService.kt`、`res/values*/strings.xml`。
 - 设置页已移除：SHA-256 校验、生成测试、工具调用测试、`当前模型最多支持…` / `4096 是当前真机验证值` 等开发/说明文字。`ModelStore.verify` 与 SHA 缓存一并删除。
 - 未改：模型文件仍只放应用私有目录；没有新增依赖；没有把模型/凭据写进仓库。
 
@@ -82,7 +92,7 @@ GRADLE_USER_HOME="$PWD/.gradle-home" ANDROID_USER_HOME="$PWD/.android-home" \
   ./gradlew :app:assembleDebug :app:testDebugUnitTest :app:lintDebug
 ```
 
-构建、236 个 JVM 单测、lint 通过（0 失败）。
+构建、243 个 JVM 单测、lint 通过（0 失败）。
 
 ### 4.2 需要真机验收
 
@@ -95,15 +105,17 @@ GRADLE_USER_HOME="$PWD/.gradle-home" ANDROID_USER_HOME="$PWD/.android-home" \
 7. 底部导航/Insets：五个 Tab 切换；键盘弹出时底部导航隐藏、输入框不被遮挡；短信/邮件/QQ 页面在键盘打开后能滚到输入框；聊天页发送按钮贴着键盘。
 8. 主题/系统栏：浅色/深色切换后状态栏、导航栏图标对比度正常；卡片、状态条、设置页、聊天输入框在两种主题下都可读。
 9. 上下文长度 8192 只在模型声明支持时出现，仍未真机验证；默认仍 4096。若 OOM/加载失败，先回到 4096 记录日志再决定是否保留该档位。
+10. 聊天数学/表格：让模型回答含 `$\mathbb{C}$`、`$R[G]$`、`\frac{a}{b}` 和 3 列表格的问题，确认不再显示原始 LaTeX/竖线；上下标、矩阵、嵌套列表也看一遍；表格可横向滑动，长单元格会换行。
 
 ### 4.3 已知限制
 
 - 进度是估算值（见 §2.3），大模型/CPU 首次加载可能长时间停在 90% 左右直到完成。
 - QQ 页面如果模型被其他任务占用/释放，状态条会如实显示；运行时不再自动重载。
 - 首次下载模型必须在浏览器完成（Hugging Face 的 Gemma 许可需要用户接受，Android 也不允许应用静默读取浏览器下载到公共下载目录的文件）；应用在用户选出 .litertlm 后自动安装并选中，不会绕过许可或申请广泛存储权限。
+- 数学公式是 Unicode 近似（`MathText`），不是完整 LaTeX 排版：复杂环境、多行分式、字体不支持的数学字母可能仍显示为线性文本或方块；表格很宽时需要横向滑动。
 - 本次不涉及 Gmail OAuth、短信权限或 QQ 凭据。
 
 ## 5. 交接
 
-- 计划/决策以此文档和 `AGENTS.md` 为准；模型加载相关回归先看 `core/llm/LocalLlm.kt`、`LlmState.kt`、`ui/components/ModelStatusStrip.kt`、`ui/RootViewModel.kt`、`ui/onboarding/ModelInstallGuide.kt`。
+- 计划/决策以此文档和 `AGENTS.md` 为准；模型加载相关回归先看 `core/llm/LocalLlm.kt`、`LlmState.kt`、`ui/components/ModelStatusStrip.kt`、`ui/RootViewModel.kt`、`ui/onboarding/ModelInstallGuide.kt`、`domain/chat/MathText.kt`。
 - 回滚：`git checkout pre-m8-ui`（真机验收前可先保留当前提交在分支上）。

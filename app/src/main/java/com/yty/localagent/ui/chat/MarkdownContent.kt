@@ -1,6 +1,7 @@
 package com.yty.localagent.ui.chat
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -34,17 +35,21 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yty.localagent.R
 import com.yty.localagent.domain.chat.MarkdownBlock
 import com.yty.localagent.domain.chat.MarkdownParser
+import com.yty.localagent.domain.chat.MarkdownTableAlignment
 
 /**
- * 轻量 Markdown 渲染。只做常用语法；表格、数学公式、图片语法按普通文本处理。
- * 流式时文本每来一个 chunk 都会重新解析，文本量很小，暂不做增量解析。
+ * 轻量 Markdown 渲染：标题、列表、引用、代码、表格和常见 LaTeX 数学片段。
+ * 表格按列宽估算后可横向滚动；数学片段用 Unicode 近似排版（见 [MathText]），
+ * 不引入第三方渲染库。流式时每来一个 chunk 都会重新解析，文本量很小。
  */
 @Composable
 fun MarkdownText(
@@ -137,7 +142,128 @@ private fun MarkdownBlockView(block: MarkdownBlock) {
         is MarkdownBlock.Rule -> HorizontalDivider(
             modifier = Modifier.padding(vertical = 4.dp),
         )
+        is MarkdownBlock.Math -> MathBlockView(block)
+        is MarkdownBlock.Table -> TableView(block)
     }
+}
+
+@Composable
+private fun MathBlockView(block: MarkdownBlock.Math) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+    ) {
+        SelectionContainer {
+            Text(
+                text = block.text,
+                style = MaterialTheme.typography.bodyLarge.copy(
+                    fontFamily = FontFamily.Serif,
+                    lineHeight = 28.sp,
+                ),
+            )
+        }
+    }
+}
+
+@Composable
+private fun TableView(block: MarkdownBlock.Table) {
+    val columnWidths = remember(block.headers, block.rows) {
+        val columns = block.headers.size
+        val maxUnits = IntArray(columns)
+        fun consider(row: List<String>) {
+            row.forEachIndexed { index, cell ->
+                if (index < columns) {
+                    maxUnits[index] = maxOf(maxUnits[index], displayUnits(cell))
+                }
+            }
+        }
+        consider(block.headers)
+        block.rows.forEach { consider(it) }
+        maxUnits.map { units -> (units * 7.5f).coerceIn(88f, 240f).dp }
+    }
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState()),
+    ) {
+        Column(
+            modifier = Modifier
+                .clip(RoundedCornerShape(10.dp))
+                .border(
+                    width = 1.dp,
+                    color = MaterialTheme.colorScheme.outlineVariant,
+                    shape = RoundedCornerShape(10.dp),
+                ),
+        ) {
+            TableRow(
+                cells = block.headers,
+                alignments = block.alignments,
+                widths = columnWidths,
+                header = true,
+            )
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            block.rows.forEachIndexed { index, row ->
+                TableRow(
+                    cells = row,
+                    alignments = block.alignments,
+                    widths = columnWidths,
+                    header = false,
+                )
+                if (index < block.rows.lastIndex) {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TableRow(
+    cells: List<String>,
+    alignments: List<MarkdownTableAlignment>,
+    widths: List<Dp>,
+    header: Boolean,
+) {
+    Row(
+        modifier = Modifier.background(
+            if (header) MaterialTheme.colorScheme.surfaceVariant else Color.Transparent,
+        ),
+    ) {
+        cells.forEachIndexed { index, cell ->
+            val width = widths.getOrNull(index) ?: 120.dp
+            val alignment = when (alignments.getOrNull(index)) {
+                MarkdownTableAlignment.CENTER -> TextAlign.Center
+                MarkdownTableAlignment.RIGHT -> TextAlign.Right
+                else -> TextAlign.Left
+            }
+            val style = if (header) {
+                MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold)
+            } else {
+                MaterialTheme.typography.bodySmall.copy(lineHeight = 20.sp)
+            }
+            Box(
+                modifier = Modifier
+                    .width(width)
+                    .padding(horizontal = 8.dp, vertical = 8.dp),
+            ) {
+                InlineMarkdown(
+                    text = cell,
+                    modifier = Modifier.fillMaxWidth(),
+                    style = style,
+                    textAlign = alignment,
+                )
+            }
+        }
+    }
+}
+
+/** 估算列宽：中文按 2 个字符宽，英文/数字 1 个；够用即可，表格本身可横向滚动。 */
+private fun displayUnits(text: String): Int = text.sumOf { ch ->
+    if (ch.code > 0x2E80) 2 else 1
 }
 
 @Composable
@@ -191,6 +317,7 @@ private fun InlineMarkdown(
     style: TextStyle,
     modifier: Modifier = Modifier,
     color: Color = Color.Unspecified,
+    textAlign: TextAlign? = null,
 ) {
     val codeBackground = MaterialTheme.colorScheme.surfaceVariant
     val linkColor = MaterialTheme.colorScheme.primary
@@ -200,7 +327,11 @@ private fun InlineMarkdown(
                 val spanStyle = SpanStyle(
                     fontWeight = if (span.bold) FontWeight.Bold else null,
                     fontStyle = if (span.italic) FontStyle.Italic else null,
-                    fontFamily = if (span.code) FontFamily.Monospace else null,
+                    fontFamily = when {
+                        span.code -> FontFamily.Monospace
+                        span.math -> FontFamily.Serif
+                        else -> null
+                    },
                     background = if (span.code) codeBackground else Color.Unspecified,
                     color = if (span.link != null) linkColor else Color.Unspecified,
                     textDecoration = if (span.link != null) TextDecoration.Underline else null,
@@ -215,6 +346,7 @@ private fun InlineMarkdown(
             modifier = modifier,
             style = style,
             color = color,
+            textAlign = textAlign,
         )
     }
 }

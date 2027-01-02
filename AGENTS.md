@@ -2,7 +2,7 @@
 
 **项目**：LocalAgent — Android 端侧 AI 助理。用 LiteRT-LM 在手机上跑本地 LLM，做短信/Gmail 的摘要、回复、「给指定的人写封邮件」、本地多模态对话和 QQ 群 @/单聊机器人。
 **包名**：`com.yty.localagent` · **计划书**：[docs/litert-agent-plan.md](docs/litert-agent-plan.md)（方向变更先改计划书，再改代码）
-**当前进度**：M0–M3 已完成；M4 Gmail 真机主要流程已跑通（登录/收件箱/回复生成），M5 邮件回复 Agent 代码完成并已做防提示注入加固、构建/单测/lint 通过，等待真机验证（计划 `docs/m5-email-agent-plan.md`，交接 `docs/m5-email-agent-handoff.md`）；M6 多模态对话页代码完成、构建/单测/lint 通过，等待真机验收（计划 `docs/m6-chat-plan.md`，交接 `docs/m6-chat-handoff.md`）；M7 QQ 机器人已完成多轮真机反馈修复（身份、多轮、后台断线、群聊复述/自称/Markdown 回复、注入/改身份测试空回复、大退停止服务、自定义人设及其身份兜底；用户真机确认人设 Prompt 能进入角色），默认人设 `LocalAgent`，QQ 页可自定义人设 Prompt，身份问句识别覆盖常见变体，人设保存同步落盘并显示保存状态，构建/单测/lint 通过，等待整体验收（计划 `docs/m7-qq-bot-plan.md`，交接 `docs/m7-qq-bot-handoff.md`；原 M7「模型管理/打磨」顺延为 M8）。M8「界面美化 / 模型手动加载 / 日间夜间主题」代码完成，构建/单测/lint 通过，等待真机验收：自定义浅/深主题与跟随系统切换、底部导航、设置页（模型选择/后端/上下文长度/加载进度）、启动询问是否加载、各功能页模型状态条一键加载；模型不再在任何功能入口或 QQ 服务启动时自动加载；设置页已移除 SHA 校验/生成测试/工具调用测试；首次没有模型时显示下载安装引导（浏览器下载 → 选文件后自动复制、读元数据、选中）。计划/交接见 `docs/m8-ui-model-loading-plan.md`。接手先看计划书 §0、`docs/m4-gmail-handoff.md`、`docs/m5-email-agent-plan.md`、`docs/m5-email-agent-handoff.md`、`docs/m6-chat-handoff.md`、`docs/m7-qq-bot-plan.md`、`docs/m7-qq-bot-handoff.md` 和 `docs/m8-ui-model-loading-plan.md`。
+**当前进度**：M0–M3 已完成；M4 Gmail 真机主要流程已跑通（登录/收件箱/回复生成），M5 邮件回复 Agent 代码完成并已做防提示注入加固、构建/单测/lint 通过，等待真机验证（计划 `docs/m5-email-agent-plan.md`，交接 `docs/m5-email-agent-handoff.md`）；M6 多模态对话页代码完成、构建/单测/lint 通过，等待真机验收（计划 `docs/m6-chat-plan.md`，交接 `docs/m6-chat-handoff.md`）；M7 QQ 机器人已完成多轮真机反馈修复（身份、多轮、后台断线、群聊复述/自称/Markdown 回复、注入/改身份测试空回复、大退停止服务、自定义人设及其身份兜底；用户真机确认人设 Prompt 能进入角色），默认人设 `LocalAgent`，QQ 页可自定义人设 Prompt，身份问句识别覆盖常见变体，人设保存同步落盘并显示保存状态，构建/单测/lint 通过，等待整体验收（计划 `docs/m7-qq-bot-plan.md`，交接 `docs/m7-qq-bot-handoff.md`；原 M7「模型管理/打磨」顺延为 M8）。M8「界面美化 / 模型手动加载 / 日间夜间主题」代码完成，构建/单测/lint 通过，等待真机验收：自定义浅/深主题与跟随系统切换、底部导航、设置页（模型选择/后端/上下文长度/加载进度）、启动询问是否加载、各功能页模型状态条一键加载；模型不再在任何功能入口或 QQ 服务启动时自动加载；设置页已移除 SHA 校验/生成测试/工具调用测试；首次没有模型时显示下载安装引导（浏览器下载 → 选文件后自动复制、读元数据、选中）；聊天 Markdown 支持表格与常见 LaTeX 数学公式（转 Unicode 近似渲染）。计划/交接见 `docs/m8-ui-model-loading-plan.md`。接手先看计划书 §0、`docs/m4-gmail-handoff.md`、`docs/m5-email-agent-plan.md`、`docs/m5-email-agent-handoff.md`、`docs/m6-chat-handoff.md`、`docs/m7-qq-bot-plan.md`、`docs/m7-qq-bot-handoff.md` 和 `docs/m8-ui-model-loading-plan.md`。
 
 ---
 
@@ -174,6 +174,7 @@
 | 设置页把上下文调大后 OOM / 初始化失败 | `maxNumTokens` 会同时放大 KV cache，8192 目前只有选项没有真机验证 | 默认保持 4096；`LocalLlm` 按模型 `maxContextTokens()` 截断；8192 首次使用若失败，由用户在设置页手动降回 4096 重试并记录日志，不自动静默回退（避免掩盖其他加载错误） |
 | 底部导航与内层 Scaffold 双重加系统栏/键盘高度，输入框被顶出或留大块空白 | 外层 App Scaffold 管底部导航，内层又各自加了 systemBars/IME inset | 外层 `contentWindowInsets = WindowInsets(0)`；内层内容统一取 `safeDrawing.only(Horizontal)`，`Gmail`/`QQ`/`Settings` 再 `union(WindowInsets.ime)`；`Chat` 保留自己的 `imePadding()`；键盘可见时隐藏底部导航 |
 | 首次安装引导想静默读取浏览器下载的模型文件 | Android scoped storage 不允许应用读公共「下载」目录里别的应用下载的文件；Gemma 许可还必须由用户在浏览器接受 | 引导打开 Hugging Face 下载页，下载后让用户用 SAF 选文件；`ModelStore.importValidated` 自动复制 + 读元数据 + 删除无效副本 + 选中，随后仍由用户确认加载；不要加自动下载绕过许可或 `MANAGE_EXTERNAL_STORAGE` |
+| 聊天里出现原始 `$\mathbb{C}$`、`\frac{a}{b}` 或 `| 列 | 列 |` 表格 | 模型常输出 LaTeX/Markdown 表格，旧轻量渲染只当普通文本 | `MarkdownParser` 解析 `$...$` / `$$...$$` / `\(...\)` / `\[...\]` 与表格；`MathText` 把常见命令转 Unicode（集合、希腊字母、分式、上下标、矩阵换行）；`MarkdownContent` 渲染数学块与可横向滚动的表格；嵌套列表按任意缩进识别为平铺列表。不要引入 KaTeX/MathJax 等第三方库 |
 
 ---
 
@@ -196,7 +197,7 @@ GRADLE_USER_HOME="$PWD/.gradle-home" ANDROID_USER_HOME="$PWD/.android-home" \
 **验证门槛**：
 
 - 任何改动至少要让 `:app:assembleDebug` 通过，再声称完成。
-- QQ 相关改动同时跑 `:app:testDebugUnitTest`（当前 236 个 JVM 单测）和 `:app:lintDebug`；AppSecret 保存、连接、群 @/单聊、图片、限频、身份、自定义人设及身份兜底、身份问句变体、人设保存落盘、多轮、回复复述/自称/Markdown、注入/改身份测试、锁屏常驻、大退停止服务/通知、通知和重启恢复都必须真机验证（见 `docs/m7-qq-bot-handoff.md`）。lint 会 warn `BatteryLife`/`WakelockTimeout`：前者是侧载自用 App 主动申请电池豁免（非 Play 上架），后者是常驻连接故意不带超时，均需保留并在复测时确认。
+- QQ 相关改动同时跑 `:app:testDebugUnitTest`（当前 243 个 JVM 单测）和 `:app:lintDebug`；AppSecret 保存、连接、群 @/单聊、图片、限频、身份、自定义人设及身份兜底、身份问句变体、人设保存落盘、多轮、回复复述/自称/Markdown、注入/改身份测试、锁屏常驻、大退停止服务/通知、通知和重启恢复都必须真机验证（见 `docs/m7-qq-bot-handoff.md`）。lint 会 warn `BatteryLife`/`WakelockTimeout`：前者是侧载自用 App 主动申请电池豁免（非 Play 上架），后者是常驻连接故意不带超时，均需保留并在复测时确认。
 - 涉及推理、权限、短信收发、OAuth 的改动，**必须**由人类在真机验证后才算完成；Agent 不要凭编译通过就说「已修复」。
 - 涉及 UI 的改动，改完在回复里说明「需要真机看一眼」并列出看什么。
 - 本次 UI/模型改动的真机清单见 `docs/m8-ui-model-loading-plan.md` §4.2：首次安装引导、启动询问弹窗、加载进度、主题切换、底部导航/键盘避让、各功能页缺模型提示与 QQ 不自动加载。
@@ -285,6 +286,7 @@ git push origin main --tags
 | 模型加载 | 手动触发：启动询问 / 设置页 / 各功能页 `ModelStatusStrip`；`LlmState.Loading` 带估算进度；QQ 不自动加载 |
 | 主题 / 设置 | `AppSettingsStore`：`themeMode`（跟随系统/浅色/深色）、`backend`（GPU/CPU）、`contextTokens`（候选 2048/4096/8192，设置页只显示模型支持的档位）；都持久化在 SharedPreferences |
 | 首次安装引导 | 无选中模型且 `models/` 为空时启动显示 `ModelInstallGuide`；浏览器下载 → SAF 选文件；`importValidated` 自动复制/读元数据/选中；不内置绕过 Gemma 许可的自动下载 |
+| 聊天 Markdown | 标题/列表/引用/代码/表格 + 常见 LaTeX（`MathText` 转 Unicode）；表格可横向滚动；不引入第三方渲染库 |
 | minSdk / compileSdk / targetSdk | 24 / 37 / 37 |
 | AGP / Gradle | 9.5.3 / 9.6.0 |
 | Kotlin | 2.4.21（M0 已升级） |

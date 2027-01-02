@@ -73,4 +73,56 @@ class MarkdownParserTest {
             MarkdownParser.parseInline("**未闭合"),
         )
     }
+
+    @Test
+    fun parsesTablesWithAlignmentAndMathPipes() {
+        val blocks = MarkdownParser.parseBlocks(
+            """
+            | 特性 | 群环 | 域 |
+            | --- | :---: | ---: |
+            | 乘法 | ${'$'}R[G]${'$'} | 保证 |
+            """.trimIndent(),
+        )
+        assertEquals(1, blocks.size)
+        val table = blocks.single() as MarkdownBlock.Table
+        assertEquals(listOf("特性", "群环", "域"), table.headers)
+        assertEquals(listOf(listOf("乘法", "\$R[G]\$", "保证")), table.rows)
+        assertEquals(
+            listOf(
+                MarkdownTableAlignment.LEFT,
+                MarkdownTableAlignment.CENTER,
+                MarkdownTableAlignment.RIGHT,
+            ),
+            table.alignments,
+        )
+    }
+
+    @Test
+    fun parsesInlineMathDelimiters() {
+        val spans = MarkdownParser.parseInline("集合 \$\\mathbb{C}\$，环 \$R[G]\$，域 \$\\mathbb{Q}\$")
+        val math = spans.filter { it.math }
+        assertEquals(listOf("ℂ", "R[G]", "ℚ"), math.map { it.text })
+        assertEquals("集合 ℂ，环 R[G]，域 ℚ", spans.joinToString("") { it.text })
+
+        val parenSpans = MarkdownParser.parseInline("集合 \\(R[G]\\)")
+        assertEquals("集合 R[G]", parenSpans.joinToString("") { it.text })
+        assertTrue(parenSpans.any { it.math && it.text == "R[G]" })
+    }
+
+    @Test
+    fun parsesDisplayMathBlock() {
+        val blocks = MarkdownParser.parseBlocks("前文\n$$\n\\frac{a}{b}\n$$")
+        assertEquals(2, blocks.size)
+        assertEquals(MarkdownBlock.Paragraph("前文"), blocks[0])
+        assertEquals(MarkdownBlock.Math("a/b"), blocks[1])
+    }
+
+    @Test
+    fun flattensNestedBulletsInsteadOfShowingAsterisks() {
+        val blocks = MarkdownParser.parseBlocks("- 外层\n  * 内层\n    + 更内层")
+        assertEquals(
+            MarkdownBlock.BulletList(listOf("外层", "内层", "更内层")),
+            blocks.single(),
+        )
+    }
 }

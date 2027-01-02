@@ -8,7 +8,7 @@
 
 ## 0. 进度快照（2027-01-01，接手先看这里）
 
-**当前状态：M0–M3 已完成；M4 Gmail 已实现，真机登录、收件箱、回复生成/指令改稿已跑通；M5 邮件回复 Agent 模式已实现并通过构建/单测/lint，等待真机验证；M6 多模态对话页代码完成、构建/单测/lint 通过，等待真机验收；M7 QQ 机器人代码完成、构建/单测/lint 通过，已按多轮真机反馈修复身份/多轮/后台断线/回复格式/注入测试空回复/大退停止服务，并支持自定义人设及身份兜底（默认 LocalAgent），等待复测；M8 界面美化、主题、模型手动加载与首次安装引导代码完成，等待真机验收。** 当前真机模型已换到 2026-12-14 版 `gemma-4-E4B-it.litertlm`，Model probe 显示工具调用 supported，`supports_function_calling: true`。M6/M7 都用同一个模型做多轮对话与图片输入，不再下载新模型。M8 不涉及新模型下载；默认上下文仍是 4096，设置页可选 2048/4096/8192（8192 未真机验证）。
+**当前状态：M0–M3 已完成；M4 Gmail 已实现，真机登录、收件箱、回复生成/指令改稿已跑通；M5 邮件回复 Agent 模式已实现并通过构建/单测/lint，等待真机验证；M6 多模态对话页代码完成、构建/单测/lint 通过，等待真机验收；M7 QQ 机器人代码完成、构建/单测/lint 通过，已按多轮真机反馈修复身份/多轮/后台断线/回复格式/注入测试空回复/大退停止服务，并支持自定义人设及身份兜底（默认 LocalAgent），等待复测；M8 界面美化、主题、模型手动加载、首次安装引导与聊天数学/表格渲染代码完成，等待真机验收。** 当前真机模型已换到 2026-12-14 版 `gemma-4-E4B-it.litertlm`，Model probe 显示工具调用 supported，`supports_function_calling: true`。M6/M7 都用同一个模型做多轮对话与图片输入，不再下载新模型。M8 不涉及新模型下载；默认上下文仍是 4096，设置页可选 2048/4096/8192（8192 未真机验证）。
 
 | 里程碑 | 状态 | 已验收/落地 |
 |---|---|---|
@@ -20,7 +20,7 @@
 | M5 Agent | 🟡 代码完成，待真机 | 先做 Gmail 回复 Agent（只读工具/5 次调用/60 秒/ask_user/证据）；其余工具循环/批量未读/设置随后 |
 | M6 对话页 | 🟡 代码完成，待真机 | DeepSeek 网页版风格本地聊天：持久 Conversation 多轮上下文、流式、图片输入、Room 历史（DB v8）、上下文裁剪、Markdown、停止/重生成；见 `docs/m6-chat-plan.md` / `docs/m6-chat-handoff.md` |
 | M7 QQ 机器人 | 🟡 代码完成，待复测 | 手机前台服务 + 官方 WebSocket（无公网）+ 群 @/单聊 + 纯聊天 + 按会话限频 + Gemma4 图片输入 + 独立 QQ 页 + DB v9；已按多轮真机反馈修复身份/多轮/后台断线/回复格式/注入测试空回复/大退停止服务，并支持自定义人设及身份兜底（默认 LocalAgent）；见 `docs/m7-qq-bot-plan.md` / `docs/m7-qq-bot-handoff.md`。原 M7「打磨」顺延为 M8 |
-| M8 打磨 | 🟡 代码完成，待真机 | 界面美化 + 日/夜主题 + 底部导航；模型手动加载（启动询问 / 设置页 / 各功能页状态条）+ 加载进度 + 后端/上下文设置；QQ 运行时不再自动加载；首次无模型时显示下载安装引导；设置页移除 SHA 校验与生成/工具测试；见 `docs/m8-ui-model-loading-plan.md`。兼容性/合规尚未做 |
+| M8 打磨 | 🟡 代码完成，待真机 | 界面美化 + 日/夜主题 + 底部导航；模型手动加载（启动询问 / 设置页 / 各功能页状态条）+ 加载进度 + 后端/上下文设置；QQ 运行时不再自动加载；首次无模型时显示下载安装引导；设置页移除 SHA 校验与生成/工具测试；聊天 Markdown 支持表格与常见 LaTeX 数学公式；见 `docs/m8-ui-model-loading-plan.md`。兼容性/合规尚未做 |
 
 **当前真机配置**：Redmi K70 Pro，`gemma-4-E4B-it.litertlm` 2026-12-14 版（约 3.49 GB，含最新 Gemma4 chat template 与 `supports_function_calling: true`），GPU 加载约 10 s、PSS 约 1.29 GB，`maxNumTokens=4096`。0.6B 只保留链路冒烟。
 
@@ -30,6 +30,7 @@
 - `LlmState.Loading` 带阶段与估算进度（按上次加载耗时平滑），各页/弹窗显示进度条；QQ 运行时只检查 `Ready`，未加载跳过并标 `MODEL_UNAVAILABLE`。
 - 新增底部导航（短信/对话/邮件/QQ/设置），键盘弹出时隐藏底部导航并让输入框避让；设置页整合外观、模型文件、后端、上下文、加载释放；SHA 校验、生成测试、工具调用测试已移除。
 - 首次没有模型时显示下载安装引导：打开 Hugging Face 下载页，下载后经 SAF 选文件，`importValidated` 自动复制/读元数据/选中；加载仍需用户确认。
+- 聊天 Markdown 增加表格与数学片段解析：`MarkdownParser` 识别表格和 `$...$`/`$$...$$`/`\(...\)`/`\[...\]`；`MathText` 做常见 LaTeX → Unicode 转换；嵌套列表不再露出 `*`。
 
 **最近完成（M4 Gmail）**：
 - AppAuth 0.11.1 + `gmail.readonly` / `gmail.compose`；回调 scheme 由构建期 client ID 反推，token 用 Android Keystore AES-256-GCM 加密后落 SharedPreferences。
