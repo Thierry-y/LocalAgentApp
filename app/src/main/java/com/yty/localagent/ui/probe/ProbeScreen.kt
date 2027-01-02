@@ -295,13 +295,16 @@ private fun LoadSettingsCard(
             text = stringResource(R.string.settings_context_title),
             style = MaterialTheme.typography.titleSmall,
         )
+        // 模型不支持的档位直接不显示，避免出现一个灰掉的 8192 让用户误以为能选。
+        val contextOptions = LlmLimits.CONTEXT_TOKEN_OPTIONS.filter { tokens ->
+            modelMaxContext <= 0 || tokens <= modelMaxContext
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            LlmLimits.CONTEXT_TOKEN_OPTIONS.forEach { tokens ->
-                val exceeds = modelMaxContext > 0 && tokens > modelMaxContext
+            contextOptions.forEach { tokens ->
                 FilterChip(
                     selected = state.contextTokens == tokens,
                     onClick = { onContextTokens(tokens) },
-                    enabled = !locked && !exceeds,
+                    enabled = !locked,
                     label = {
                         Text(stringResource(R.string.settings_context_option, tokens))
                     },

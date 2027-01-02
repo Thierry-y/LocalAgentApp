@@ -757,7 +757,7 @@ private fun ChatComposer(
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.Bottom,
+                    verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
                     IconButton(
@@ -779,15 +779,21 @@ private fun ChatComposer(
                         onValueChange = onInputChange,
                         modifier = Modifier
                             .weight(1f)
-                            .heightIn(min = 28.dp, max = 132.dp)
-                            .padding(vertical = 6.dp),
+                            .heightIn(min = 40.dp, max = 132.dp),
                         textStyle = MaterialTheme.typography.bodyLarge.copy(
                             color = MaterialTheme.colorScheme.onSurface,
                         ),
                         maxLines = 6,
                         cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                         decorationBox = { innerTextField ->
-                            Box(contentAlignment = Alignment.CenterStart) {
+                            // 占位文字和实际输入都放在同高的 Box 里，单行时垂直居中；
+                            // 之前 Row 是 Bottom 对齐、输入框高度不足，占位文字会贴到底部。
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 40.dp),
+                                contentAlignment = Alignment.CenterStart,
+                            ) {
                                 if (state.input.isEmpty()) {
                                     Text(
                                         text = stringResource(R.string.chat_input_placeholder),

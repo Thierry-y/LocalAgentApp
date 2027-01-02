@@ -65,7 +65,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun LocalAgentRoot(rootViewModel: RootViewModel) {
     val rootState by rootViewModel.ui.collectAsStateWithLifecycle()
-    var tab by rememberSaveable { mutableStateOf(HomeTab.INBOX) }
+    var tab by rememberSaveable { mutableStateOf(HomeTab.CHAT) }
     var replyThreadId by rememberSaveable { mutableStateOf<String?>(null) }
 
     if (rootState.showModelPrompt) {
