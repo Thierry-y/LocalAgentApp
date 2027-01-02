@@ -1,6 +1,7 @@
 package com.yty.localagent.domain.chat
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -114,7 +115,9 @@ class MarkdownParserTest {
         val blocks = MarkdownParser.parseBlocks("前文\n$$\n\\frac{a}{b}\n$$")
         assertEquals(2, blocks.size)
         assertEquals(MarkdownBlock.Paragraph("前文"), blocks[0])
-        assertEquals(MarkdownBlock.Math("a/b"), blocks[1])
+        val math = blocks[1] as MarkdownBlock.Math
+        assertEquals("a/b", math.text)
+        assertTrue(math.runs.isNotEmpty())
     }
 
     @Test
@@ -124,5 +127,28 @@ class MarkdownParserTest {
             MarkdownBlock.BulletList(listOf("外层", "内层", "更内层")),
             blocks.single(),
         )
+    }
+
+    @Test
+    fun multiCharacterScriptsUseStructuredRunsNotFallbackUnderscore() {
+        val spans = MarkdownParser.parseInline("\$\\lim_{n \\to \\infty}\$")
+        val math = spans.single { it.math }
+        assertTrue(math.mathRuns.any { it.text.contains("n → ∞") && it.style == MathStyle.SUBSCRIPT })
+        assertFalse(math.text.contains("_("))
+    }
+
+    @Test
+    fun boldWithInnerSpacesIsStillBold() {
+        val spans = MarkdownParser.parseInline("通过** 积分近似 **来估计")
+        assertTrue(spans.any { it.bold && it.text.contains("积分近似") })
+        assertFalse(spans.joinToString("") { it.text }.contains("**"))
+    }
+
+    @Test
+    fun numberedListKeepsOriginalStartNumberAfterInterruption() {
+        val blocks = MarkdownParser.parseBlocks("1. 下界估计\n\n公式\n\n2. 上界估计")
+        val last = blocks.last() as MarkdownBlock.NumberedList
+        assertEquals(2, last.start)
+        assertEquals(listOf("上界估计"), last.items)
     }
 }

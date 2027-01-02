@@ -10,10 +10,13 @@ sealed interface MarkdownBlock {
     data class Heading(val level: Int, val text: String) : MarkdownBlock
     data class CodeBlock(val language: String, val code: String) : MarkdownBlock
     data class BulletList(val items: List<String>) : MarkdownBlock
-    data class NumberedList(val items: List<String>) : MarkdownBlock
+    data class NumberedList(val items: List<String>, val start: Int = 1) : MarkdownBlock
     data class Quote(val text: String) : MarkdownBlock
     data class Rule(val marker: Char) : MarkdownBlock
-    data class Math(val text: String) : MarkdownBlock
+    data class Math(
+        val text: String,
+        val runs: List<MathSegment> = emptyList(),
+    ) : MarkdownBlock
     data class Table(
         val headers: List<String>,
         val rows: List<List<String>>,
@@ -35,13 +38,14 @@ data class InlineSpan(
     val code: Boolean = false,
     val link: String? = null,
     val math: Boolean = false,
+    val mathRuns: List<MathSegment> = emptyList(),
 )
 
 object MarkdownParser {
     private val headingRegex = Regex("^[ \\t]*(#{1,6})[ \\t]+(.*)$")
     // 嵌套列表常见 2/4 空格缩进；这里统一接受任意缩进，先按平铺列表显示，至少不再露出 * 号。
     private val bulletRegex = Regex("^[ \\t]*[-*+][ \\t]+(.*)$")
-    private val orderedRegex = Regex("^[ \\t]*\\d+[.)][ \\t]+(.*)$")
+    private val orderedRegex = Regex("^[ \\t]*(\\d+)[.)][ \\t]+(.*)$")
     private val quoteRegex = Regex("^[ \\t]*>[ \\t]?(.*)$")
     private val ruleRegex = Regex("^[ \\t]*([-*_])(?:[ \\t]*\\1){2,}[ \\t]*$")
     private val tableSeparatorRegex = Regex("^:?-{3,}:?$")
@@ -118,14 +122,16 @@ object MarkdownParser {
                 continue
             }
 
-            if (orderedRegex.matches(line)) {
+            val firstOrdered = orderedRegex.find(line)
+            if (firstOrdered != null) {
+                val start = firstOrdered.groupValues[1].toIntOrNull() ?: 1
                 val items = ArrayList<String>()
                 while (index < lines.size) {
                     val match = orderedRegex.find(lines[index]) ?: break
-                    items += match.groupValues[1].trim()
+                    items += match.groupValues[2].trim()
                     index++
                 }
-                blocks += MarkdownBlock.NumberedList(items)
+                blocks += MarkdownBlock.NumberedList(items, start)
                 continue
             }
 
@@ -204,7 +210,8 @@ object MarkdownParser {
             if (afterOpen.substring(sameLineEnd + close.length).isNotBlank()) return null
             val raw = afterOpen.substring(0, sameLineEnd)
             if (raw.isBlank()) return null
-            return MarkdownBlock.Math(MathText.format(raw, display = true)) to (index + 1)
+            val runs = MathText.parse(raw, display = true)
+            return MarkdownBlock.Math(runs.joinToString("") { it.text }, runs) to (index + 1)
         }
 
         val body = StringBuilder()
@@ -220,7 +227,8 @@ object MarkdownParser {
                 i++
                 val raw = body.toString().trim()
                 if (raw.isEmpty()) return null
-                return MarkdownBlock.Math(MathText.format(raw, display = true)) to i
+                val runs = MathText.parse(raw, display = true)
+                return MarkdownBlock.Math(runs.joinToString("") { it.text }, runs) to i
             }
             if (body.isNotEmpty()) body.append('\n')
             body.append(line)
@@ -364,12 +372,14 @@ object MarkdownParser {
                     val raw = text.substring(start, end)
                     if (raw.isNotBlank()) {
                         flush()
+                        val runs = MathText.parse(raw, display = double)
                         out += InlineSpan(
-                            text = MathText.format(raw, display = double),
+                            text = runs.joinToString("") { it.text },
                             bold = bold,
                             italic = italic,
                             link = link,
                             math = true,
+                            mathRuns = runs,
                         )
                         i = end + delimiter.length
                         continue
@@ -389,12 +399,14 @@ object MarkdownParser {
                         val raw = text.substring(i + 2, end)
                         if (raw.isNotBlank()) {
                             flush()
+                            val runs = MathText.parse(raw, display = next == '[')
                             out += InlineSpan(
-                                text = MathText.format(raw, display = next == '['),
+                                text = runs.joinToString("") { it.text },
                                 bold = bold,
                                 italic = italic,
                                 link = link,
                                 math = true,
+                                mathRuns = runs,
                             )
                             i = end + 2
                             continue
@@ -532,7 +544,14 @@ object MarkdownParser {
     private fun isValidEmphasis(text: String, open: Int, close: Int, marker: String): Boolean {
         val innerStart = open + marker.length
         if (innerStart >= close) return false
-        if (text[innerStart].isWhitespace() || text[close - 1].isWhitespace()) return false
+        // 模型常写 ** 文字 **；双/三重强调允许内容两端带空格（单字符 * / _ 仍严格，
+        // 避免把乘号或普通文本里的 * 当成斜体）。
+        if (marker.length == 1 &&
+            (text[innerStart].isWhitespace() || text[close - 1].isWhitespace())
+        ) {
+            return false
+        }
+        if (text.substring(innerStart, close).isBlank()) return false
         if (marker.all { it == '_' }) {
             val before = text.getOrNull(open - 1)
             val after = text.getOrNull(close + marker.length)

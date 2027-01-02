@@ -30,7 +30,7 @@
 - `LlmState.Loading` 带阶段与估算进度（按上次加载耗时平滑），各页/弹窗显示进度条；QQ 运行时只检查 `Ready`，未加载跳过并标 `MODEL_UNAVAILABLE`。
 - 新增底部导航（短信/对话/邮件/QQ/设置），键盘弹出时隐藏底部导航并让输入框避让；设置页整合外观、模型文件、后端、上下文、加载释放；SHA 校验、生成测试、工具调用测试已移除。
 - 首次没有模型时显示下载安装引导：打开 Hugging Face 下载页，下载后经 SAF 选文件，`importValidated` 自动复制/读元数据/选中；加载仍需用户确认。
-- 聊天 Markdown 增加表格与数学片段解析：`MarkdownParser` 识别表格和 `$...$`/`$$...$$`/`\(...\)`/`\[...\]`；`MathText` 做常见 LaTeX → Unicode 转换；嵌套列表不再露出 `*`。
+- 聊天 Markdown 增加表格与数学片段解析：`MarkdownParser` 识别表格和 `$...$`/`$$...$$`/`\(...\)`/`\[...\]`；`MathText` 输出结构化上下标，UI 用 `BaselineShift` 渲染（避免真机字体缺 Unicode 上下标字形显示方框）；嵌套列表不再露出 `*`，带内层空格的粗体也能识别。
 
 **最近完成（M4 Gmail）**：
 - AppAuth 0.11.1 + `gmail.readonly` / `gmail.compose`；回调 scheme 由构建期 client ID 反推，token 用 Android Keystore AES-256-GCM 加密后落 SharedPreferences。

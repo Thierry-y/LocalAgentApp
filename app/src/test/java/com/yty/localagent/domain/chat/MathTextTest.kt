@@ -1,25 +1,50 @@
 package com.yty.localagent.domain.chat
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MathTextTest {
 
     @Test
-    fun convertsBlackboardBoldAndScripts() {
+    fun convertsCommonSymbolsAndFractions() {
         assertEquals("ℂ", MathText.format("\\mathbb{C}"))
         assertEquals("ℤ[G]", MathText.format("\\mathbb{Z}[G]"))
-        assertEquals("x²", MathText.format("x^2"))
-        assertEquals("x₁", MathText.format("x_1"))
-        assertEquals("∑ᵢ₌₁ⁿ xᵢ", MathText.format("\\sum_{i=1}^{n} x_i"))
-    }
-
-    @Test
-    fun convertsFractionsRootsAndOperators() {
         assertEquals("(a+b)/c", MathText.format("\\frac{a+b}{c}"))
         assertEquals("1/2", MathText.format("\\frac{1}{2}"))
         assertEquals("√2", MathText.format("\\sqrt{2}"))
         assertEquals("α ∈ A", MathText.format("\\alpha \\in A"))
+    }
+
+    @Test
+    fun scriptsAreStructuredInsteadOfUnicodeGlyphs() {
+        assertEquals(
+            listOf(MathSegment("x"), MathSegment("2", MathStyle.SUPERSCRIPT)),
+            MathText.parse("x^2"),
+        )
+        assertEquals(
+            listOf(MathSegment("x"), MathSegment("1", MathStyle.SUBSCRIPT)),
+            MathText.parse("x_1"),
+        )
+        assertEquals(
+            listOf(
+                MathSegment("∑"),
+                MathSegment("i=1", MathStyle.SUBSCRIPT),
+                MathSegment("n", MathStyle.SUPERSCRIPT),
+                MathSegment(" x"),
+                MathSegment("i", MathStyle.SUBSCRIPT),
+            ),
+            MathText.parse("\\sum_{i=1}^{n} x_i"),
+        )
+    }
+
+    @Test
+    fun multiCharacterScriptsStayInScriptStyle() {
+        val segments = MathText.parse("\\lim_{n \\to \\infty} a_n")
+        assertTrue(segments.any { it.style == MathStyle.SUBSCRIPT && it.text == "n → ∞" })
+        assertTrue(segments.any { it.style == MathStyle.SUBSCRIPT && it.text == "n" })
+        assertFalse(MathText.format("\\lim_{n \\to \\infty} a_n").contains("_("))
     }
 
     @Test

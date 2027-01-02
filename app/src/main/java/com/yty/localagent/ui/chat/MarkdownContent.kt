@@ -29,22 +29,27 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.BaselineShift
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yty.localagent.R
 import com.yty.localagent.domain.chat.MarkdownBlock
 import com.yty.localagent.domain.chat.MarkdownParser
 import com.yty.localagent.domain.chat.MarkdownTableAlignment
+import com.yty.localagent.domain.chat.MathSegment
+import com.yty.localagent.domain.chat.MathStyle
 
 /**
  * 轻量 Markdown 渲染：标题、列表、引用、代码、表格和常见 LaTeX 数学片段。
@@ -105,7 +110,7 @@ private fun MarkdownBlockView(block: MarkdownBlock) {
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Text(
-                        text = "${index + 1}.",
+                        text = "${block.start + index}.",
                         style = MaterialTheme.typography.bodyLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -149,6 +154,15 @@ private fun MarkdownBlockView(block: MarkdownBlock) {
 
 @Composable
 private fun MathBlockView(block: MarkdownBlock.Math) {
+    val annotated = remember(block.runs, block.text) {
+        buildAnnotatedString {
+            if (block.runs.isNotEmpty()) {
+                appendMathRuns(block.runs, 16.sp)
+            } else {
+                append(block.text)
+            }
+        }
+    }
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -159,7 +173,7 @@ private fun MathBlockView(block: MarkdownBlock.Math) {
     ) {
         SelectionContainer {
             Text(
-                text = block.text,
+                text = annotated,
                 style = MaterialTheme.typography.bodyLarge.copy(
                     fontFamily = FontFamily.Serif,
                     lineHeight = 28.sp,
@@ -321,17 +335,36 @@ private fun InlineMarkdown(
 ) {
     val codeBackground = MaterialTheme.colorScheme.surfaceVariant
     val linkColor = MaterialTheme.colorScheme.primary
-    val annotated = remember(text, codeBackground, linkColor) {
+    val annotated = remember(text, codeBackground, linkColor, style.fontSize) {
         buildAnnotatedString {
+            val baseFontSize = style.fontSize
             for (span in MarkdownParser.parseInline(text)) {
+                if (span.math) {
+                    withStyle(
+                        SpanStyle(
+                            fontWeight = if (span.bold) FontWeight.Bold else null,
+                            fontStyle = if (span.italic) FontStyle.Italic else null,
+                            fontFamily = FontFamily.Serif,
+                            color = if (span.link != null) linkColor else Color.Unspecified,
+                            textDecoration = if (span.link != null) {
+                                TextDecoration.Underline
+                            } else {
+                                null
+                            },
+                        ),
+                    ) {
+                        if (span.mathRuns.isNotEmpty()) {
+                            appendMathRuns(span.mathRuns, baseFontSize)
+                        } else {
+                            append(span.text)
+                        }
+                    }
+                    continue
+                }
                 val spanStyle = SpanStyle(
                     fontWeight = if (span.bold) FontWeight.Bold else null,
                     fontStyle = if (span.italic) FontStyle.Italic else null,
-                    fontFamily = when {
-                        span.code -> FontFamily.Monospace
-                        span.math -> FontFamily.Serif
-                        else -> null
-                    },
+                    fontFamily = if (span.code) FontFamily.Monospace else null,
                     background = if (span.code) codeBackground else Color.Unspecified,
                     color = if (span.link != null) linkColor else Color.Unspecified,
                     textDecoration = if (span.link != null) TextDecoration.Underline else null,
@@ -350,3 +383,30 @@ private fun InlineMarkdown(
         )
     }
 }
+
+/** 把数学片段追加成带上下标样式的 AnnotatedString，避免依赖字体里可能缺失的 Unicode 上下标。 */
+private fun AnnotatedString.Builder.appendMathRuns(
+    runs: List<MathSegment>,
+    baseFontSize: TextUnit,
+) {
+    for (run in runs) {
+        when (run.style) {
+            MathStyle.NORMAL -> append(run.text)
+            MathStyle.SUPERSCRIPT -> withStyle(
+                SpanStyle(
+                    baselineShift = BaselineShift.Superscript,
+                    fontSize = scriptSize(baseFontSize),
+                ),
+            ) { append(run.text) }
+            MathStyle.SUBSCRIPT -> withStyle(
+                SpanStyle(
+                    baselineShift = BaselineShift.Subscript,
+                    fontSize = scriptSize(baseFontSize),
+                ),
+            ) { append(run.text) }
+        }
+    }
+}
+
+private fun scriptSize(base: TextUnit): TextUnit =
+    if (base.isSp) (base.value * 0.68f).sp else 11.sp
