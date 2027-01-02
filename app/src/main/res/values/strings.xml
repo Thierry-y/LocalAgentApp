@@ -8,10 +8,6 @@
     <string name="probe_import">Import .litertlm</string>
     <string name="probe_importing">Importing model…</string>
     <string name="probe_size">Size: %1$s</string>
-    <string name="probe_sha256">SHA-256</string>
-    <string name="probe_sha256_missing">not computed yet — tap Verify</string>
-    <string name="probe_verify">Verify SHA-256</string>
-    <string name="probe_verifying">Computing SHA-256…</string>
     <string name="probe_context">Context: %1$d tokens</string>
     <string name="probe_tool_calling">Tool calling: %1$s</string>
     <string name="probe_yes">supported</string>
@@ -21,35 +17,15 @@
     <string name="probe_backend">Backend</string>
     <string name="probe_load">Load model</string>
     <string name="probe_release">Release</string>
-    <string name="probe_status_idle">Model not loaded</string>
-    <string name="probe_status_loading">Loading %1$s on %2$s…</string>
-    <string name="probe_status_ready">%1$s · %2$s</string>
     <string name="probe_status_failed">Failed: %1$s</string>
     <string name="probe_fallback">Fallback: %1$s</string>
-
-    <string name="probe_prompt">Prompt</string>
-    <string name="probe_generate">Generate</string>
-    <string name="probe_cancel">Cancel</string>
-    <string name="probe_output">Output</string>
-    <string name="probe_output_empty">The streamed response will appear here.</string>
-    <string name="probe_stats">Benchmark</string>
-    <string name="probe_stats_init">Engine init: %1$.2f s</string>
-    <string name="probe_stats_ttft">First token: %1$.2f s</string>
-    <string name="probe_stats_prefill">Prefill: %1$.1f tok/s (%2$d tokens)</string>
-    <string name="probe_stats_decode">Decode: %1$.1f tok/s (%2$d tokens)</string>
-    <string name="probe_stats_tokens">Context tokens used: %1$d</string>
-
-    <string name="probe_default_prompt">用中文简单介绍你自己，并说明你正在这台手机上本地运行。</string>
     <string name="probe_need_model">Select or import a model first.</string>
-    <string name="probe_load_first">Load the model before generating.</string>
     <string name="probe_release_first">Release the model before switching backend.</string>
-    <string name="probe_cancelled">Generation cancelled.</string>
     <string name="probe_import_done">Model imported.</string>
     <string name="probe_import_invalid_name">The selected file must end with .litertlm.</string>
     <string name="probe_import_no_space">Not enough free storage to copy this model.</string>
     <string name="probe_import_copy_failed">Failed to import the model file.</string>
     <string name="probe_import_invalid_model">This file is not a valid LiteRT-LM model.</string>
-    <string name="probe_generation_failed">Generation failed.</string>
     <string name="probe_dismiss">Dismiss</string>
 
     <string name="action_back">Back</string>
@@ -282,11 +258,6 @@
     <string name="gmail_draft_regenerated">Draft regenerated.</string>
     <string name="gmail_reply_generated">Reply draft generated.</string>
     <string name="gmail_signed_out">Signed out. Local Gmail cache cleared.</string>
-    <string name="probe_tool_test_title">Tool calling test</string>
-    <string name="probe_tool_test_body">Runs a manual tool-call loop with a get_current_time tool on the loaded model. Use this to verify native function calling.</string>
-    <string name="probe_tool_test">Test tool calling</string>
-    <string name="probe_tool_testing">Running tool test…</string>
-    <string name="probe_tool_test_failed">Tool-call test failed: %1$s</string>
     <string name="gmail_reply_mode_normal">Normal</string>
     <string name="gmail_reply_mode_agent">Agent</string>
     <string name="gmail_agent_mode_hint">Agent can search Gmail history and ask you for missing info.</string>
@@ -502,12 +473,9 @@
     <string name="settings_theme_dark">Dark</string>
     <string name="settings_load_title">Load</string>
     <string name="settings_context_title">Context length</string>
-    <string name="settings_context_limited">This model supports up to %1$d tokens.</string>
-    <string name="settings_context_hint">A longer context remembers more history but uses more memory. 4096 is the verified value on this device.</string>
     <string name="settings_context_option">%1$d tokens</string>
     <string name="settings_backend_hint">GPU loads faster; if GPU is unavailable it falls back to CPU automatically.</string>
     <string name="settings_locked_hint">Release the model before changing the backend or context length.</string>
-    <string name="settings_probe_section">Generation test</string>
     <string name="nav_inbox">SMS</string>
     <string name="nav_chat">Chat</string>
     <string name="nav_gmail">Email</string>
@@ -534,9 +502,6 @@
     <string name="entry_model_body">%1$s is selected. Load it to use SMS, email, QQ, and AI chat. Loading may take a dozen seconds.</string>
     <string name="entry_model_load">Load</string>
     <string name="entry_model_later">Later</string>
-    <string name="entry_no_model_title">No model selected yet</string>
-    <string name="entry_no_model_body">Import and select a .litertlm model in Settings first. Then SMS, email, QQ, and AI chat can use on-device inference.</string>
-    <string name="entry_model_settings">Open settings</string>
     <string name="entry_model_loading">Loading %1$s…</string>
     <string name="entry_model_background">Load in background</string>
     <string name="entry_model_close">Close</string>
@@ -545,4 +510,20 @@
     <string name="entry_model_start">Start</string>
     <string name="qq_model_load">Load model</string>
     <string name="qq_need_model_loaded">The QQ bot needs a loaded model. Tap Load model in the model card first.</string>
+
+    <!-- First-run model installation guide -->
+    <string name="onboarding_title">Install a local model</string>
+    <string name="onboarding_intro">LocalAgent needs a model on this phone before it can answer. We recommend %1$s (%2$s). The file stays on this device.</string>
+    <string name="onboarding_step1">1. Open the Hugging Face download page, sign in and accept the Gemma license, then download the model file.</string>
+    <string name="onboarding_step2">2. Come back when the download finishes and tap Install downloaded model. Pick the .litertlm file you just downloaded (usually in Downloads). The app will copy, check and select it automatically.</string>
+    <string name="onboarding_open_page">Open download page</string>
+    <string name="onboarding_pick_file">Install downloaded model</string>
+    <string name="onboarding_later">Later</string>
+    <string name="onboarding_installing">Installing the model…</string>
+    <string name="onboarding_install_percent">%1$d%%</string>
+    <string name="onboarding_install_hint">Keep the app in the foreground while copying. After installing, you will be asked whether to load the model.</string>
+    <string name="onboarding_url_label">huggingface.co/litert-community/gemma-4-E4B-it-litert-lm</string>
+    <string name="onboarding_model_name">gemma-4-E4B-it.litertlm</string>
+    <string name="onboarding_model_size">about 3.5 GB</string>
+    <string name="onboarding_open_browser_failed">No browser is available to open the download page. Please open it manually.</string>
 </resources>

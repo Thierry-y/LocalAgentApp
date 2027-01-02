@@ -1,10 +1,15 @@
 package com.yty.localagent
 
+import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
@@ -25,6 +30,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -39,11 +45,16 @@ import com.yty.localagent.ui.RootViewModel
 import com.yty.localagent.ui.chat.ChatScreen
 import com.yty.localagent.ui.gmail.GmailScreen
 import com.yty.localagent.ui.inbox.InboxScreen
+import com.yty.localagent.ui.onboarding.ModelInstallGuide
 import com.yty.localagent.ui.probe.ProbeScreen
 import com.yty.localagent.ui.qq.QqScreen
 import com.yty.localagent.ui.reply.ReplyScreen
 import com.yty.localagent.ui.theme.LocalAgentTheme
 import kotlin.math.roundToInt
+
+/** 首次安装引导指向 Hugging Face 的 Gemma 4 E4B 模型页面（需在浏览器里接受许可）。 */
+private const val MODEL_DOWNLOAD_URL =
+    "https://huggingface.co/litert-community/gemma-4-E4B-it-litert-lm/blob/main/gemma-4-E4B-it.litertlm"
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -67,15 +78,42 @@ private fun LocalAgentRoot(rootViewModel: RootViewModel) {
     val rootState by rootViewModel.ui.collectAsStateWithLifecycle()
     var tab by rememberSaveable { mutableStateOf(HomeTab.CHAT) }
     var replyThreadId by rememberSaveable { mutableStateOf<String?>(null) }
+    val context = LocalContext.current
+    val importLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) rootViewModel.importModel(uri)
+    }
+
+    // 首次使用/还没有任何模型：先给出下载与安装引导，不直接进入功能页。
+    if (rootState.showModelPrompt && rootState.selectedModelName == null) {
+        ModelInstallGuide(
+            importing = rootState.importing,
+            importProgress = rootState.importProgress,
+            error = rootState.importError,
+            onOpenDownloadPage = {
+                runCatching {
+                    context.startActivity(
+                        Intent(Intent.ACTION_VIEW, Uri.parse(MODEL_DOWNLOAD_URL)),
+                    )
+                }.onFailure {
+                    Toast.makeText(
+                        context,
+                        R.string.onboarding_open_browser_failed,
+                        Toast.LENGTH_LONG,
+                    ).show()
+                }
+            },
+            onPickFile = { importLauncher.launch(arrayOf("*/*")) },
+            onLater = rootViewModel::dismissPrompt,
+        )
+        return
+    }
 
     if (rootState.showModelPrompt) {
         ModelEntryDialog(
             state = rootState,
             onLoad = rootViewModel::loadSelectedModel,
-            onOpenSettings = {
-                rootViewModel.dismissPrompt()
-                tab = HomeTab.SETTINGS
-            },
             onDismiss = rootViewModel::dismissPrompt,
         )
     }
@@ -144,28 +182,10 @@ private fun LocalAgentRoot(rootViewModel: RootViewModel) {
 private fun ModelEntryDialog(
     state: RootUiState,
     onLoad: () -> Unit,
-    onOpenSettings: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val selected = state.selectedModelName
-    if (selected == null) {
-        AlertDialog(
-            onDismissRequest = onDismiss,
-            title = { Text(stringResource(R.string.entry_no_model_title)) },
-            text = { Text(stringResource(R.string.entry_no_model_body)) },
-            confirmButton = {
-                Button(onClick = onOpenSettings) {
-                    Text(stringResource(R.string.entry_model_settings))
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = onDismiss) {
-                    Text(stringResource(R.string.entry_model_later))
-                }
-            },
-        )
-        return
-    }
+    // 没有模型的情况由上面的 ModelInstallGuide 处理；走到这里时选中模型一定存在。
+    val selected = state.selectedModelName ?: return
 
     when (val llm = state.llm) {
         is LlmState.Loading -> AlertDialog(

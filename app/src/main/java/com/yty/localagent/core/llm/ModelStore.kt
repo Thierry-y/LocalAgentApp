@@ -9,8 +9,6 @@ import com.google.ai.edge.litertlm.ModelInfo
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
-import java.security.MessageDigest
-import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -32,7 +30,6 @@ data class ModelInspection(
     val modelType: String,
     val supportsTools: Boolean,
     val supportsVision: Boolean,
-    val sha256: String?,
 )
 
 enum class ImportFailure {
@@ -48,8 +45,9 @@ class ModelImportException(
 ) : IOException(failure.name, cause)
 
 /**
- * 管理 `filesDir/models` 下的 .litertlm 文件：选择、导入、校验。
+ * 管理 `filesDir/models` 下的 .litertlm 文件：选择、导入、读元数据。
  * 导入走 SAF，复制进私有目录后再用 [ModelInfo] 读一次元数据，坏文件当场暴露。
+ * SHA-256 校验只用于开发排查，用户侧不需要，已移除。
  */
 class ModelStore(context: Context) {
 
@@ -87,9 +85,13 @@ class ModelStore(context: Context) {
     }
 
     private fun readSelected(): ModelFile? {
-        val path = prefs.getString(KEY_SELECTED, null) ?: return null
-        val file = File(path)
-        return if (file.isFile) ModelFile(file) else null
+        prefs.getString(KEY_SELECTED, null)?.let { path ->
+            val file = File(path)
+            if (file.isFile) return ModelFile(file)
+        }
+        // 没记录过选择，或上次选的文件被删了：自动用最新导入的模型，
+        // 避免首次引导在明明已有模型文件时还让用户重新下载。
+        return listModels().firstOrNull()
     }
 
     /**
@@ -160,8 +162,25 @@ class ModelStore(context: Context) {
     }
 
     /**
-     * 读元数据 + 用缓存里的 SHA-256（如果有）。元数据读取由 LiteRT-LM 自己做，
-     * 能提前发现「扩展名对但内容不是模型」的文件。
+     * 导入并读一次元数据；无效模型会删掉应用内副本，不会进入可选列表。
+     * 首次安装引导和设置页都走这里，保证「选完文件后自动完成复制+校验+选中」。
+     */
+    suspend fun importValidated(
+        uri: Uri,
+        onProgress: (copiedBytes: Long, totalBytes: Long) -> Unit = { _, _ -> },
+    ): Pair<ModelFile, ModelInspection> {
+        val model = import(uri, onProgress)
+        val inspection = try {
+            inspect(model)
+        } catch (e: ModelImportException) {
+            model.file.delete()
+            throw e
+        }
+        return model to inspection
+    }
+
+    /**
+     * 读元数据。元数据读取由 LiteRT-LM 自己做，能提前发现「扩展名对但内容不是模型」的文件。
      */
     suspend fun inspect(model: ModelFile): ModelInspection = withContext(Dispatchers.IO) {
         val info = try {
@@ -177,17 +196,8 @@ class ModelStore(context: Context) {
                 modelType = it.modelType.name,
                 supportsTools = capability?.supportsFunctionCalling() ?: false,
                 supportsVision = modalities?.vision ?: false,
-                sha256 = cachedHash(model),
             )
         }
-    }
-
-    /** 完整算一遍 SHA-256 并缓存。大模型需要几秒，放 IO 线程且由用户显式触发。 */
-    suspend fun verify(model: ModelFile): ModelInspection = withContext(Dispatchers.IO) {
-        val sha256 = computeSha256(model.file)
-        prefs.edit().putString(hashKey(model), sha256).apply()
-        val info = inspect(model)
-        info.copy(sha256 = sha256)
     }
 
     private fun ensureEnoughSpace(declaredSize: Long) {
@@ -220,26 +230,6 @@ class ModelStore(context: Context) {
         if (base.isEmpty() || base == "." || base == ".." || base.startsWith(".")) return null
         return base
     }
-
-    private fun computeSha256(file: File): String {
-        val digest = MessageDigest.getInstance("SHA-256")
-        file.inputStream().use { input ->
-            val buffer = ByteArray(COPY_BUFFER_BYTES)
-            while (true) {
-                val read = input.read(buffer)
-                if (read < 0) break
-                digest.update(buffer, 0, read)
-            }
-        }
-        return digest.digest().joinToString("") { byte ->
-            String.format(Locale.US, "%02x", byte.toInt() and 0xFF)
-        }
-    }
-
-    private fun hashKey(model: ModelFile): String =
-        "sha256:${model.path}:${model.sizeBytes}:${model.file.lastModified()}"
-
-    private fun cachedHash(model: ModelFile): String? = prefs.getString(hashKey(model), null)
 
     private companion object {
         const val PREFS = "model_store"

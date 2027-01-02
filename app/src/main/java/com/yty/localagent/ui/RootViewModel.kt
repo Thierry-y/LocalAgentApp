@@ -1,10 +1,14 @@
 package com.yty.localagent.ui
 
 import android.app.Application
+import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.yty.localagent.LocalAgentApplication
+import com.yty.localagent.R
+import com.yty.localagent.core.llm.ImportFailure
 import com.yty.localagent.core.llm.LlmState
+import com.yty.localagent.core.llm.ModelImportException
 import com.yty.localagent.core.settings.ThemeMode
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -19,6 +23,9 @@ data class RootUiState(
     val llm: LlmState = LlmState.Idle,
     /** 进入 App 时询问一次是否加载模型；用户选「稍后」后本次进程不再弹出。 */
     val showModelPrompt: Boolean = false,
+    val importing: Boolean = false,
+    val importProgress: Float? = null,
+    val importError: String? = null,
 )
 
 /**
@@ -79,7 +86,59 @@ class RootViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /**
+     * 首次安装引导里选完模型文件后：自动复制、读元数据、选中。
+     * 选中的模型更新后，启动弹窗会自动切到「是否加载模型」。
+     */
+    fun importModel(uri: Uri) {
+        if (_ui.value.importing) return
+        _ui.update { it.copy(importing = true, importProgress = null, importError = null) }
+        viewModelScope.launch {
+            try {
+                val (model, _) = modelStore.importValidated(uri) { copied, total ->
+                    val progress = if (total > 0) {
+                        (copied.toFloat() / total).coerceIn(0f, 1f)
+                    } else {
+                        null
+                    }
+                    _ui.update { it.copy(importProgress = progress) }
+                }
+                modelStore.select(model)
+                _ui.update {
+                    it.copy(importing = false, importProgress = null, importError = null)
+                }
+            } catch (e: ModelImportException) {
+                val textRes = when (e.failure) {
+                    ImportFailure.INVALID_NAME -> R.string.probe_import_invalid_name
+                    ImportFailure.NO_SPACE -> R.string.probe_import_no_space
+                    ImportFailure.COPY_FAILED -> R.string.probe_import_copy_failed
+                    ImportFailure.INVALID_MODEL -> R.string.probe_import_invalid_model
+                }
+                _ui.update {
+                    it.copy(
+                        importing = false,
+                        importProgress = null,
+                        importError = getString(textRes),
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _ui.update {
+                    it.copy(
+                        importing = false,
+                        importProgress = null,
+                        importError = getString(R.string.probe_import_copy_failed),
+                    )
+                }
+            }
+        }
+    }
+
     fun dismissPrompt() {
         _ui.update { it.copy(showModelPrompt = false) }
     }
+
+    private fun getString(resId: Int): String =
+        getApplication<Application>().getString(resId)
 }

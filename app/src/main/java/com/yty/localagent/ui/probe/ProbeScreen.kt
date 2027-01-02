@@ -3,25 +3,25 @@ package com.yty.localagent.ui.probe
 import android.text.format.Formatter
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.union
-import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.only
-import androidx.compose.foundation.layout.WindowInsetsSides
-import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -30,13 +30,11 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -45,14 +43,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.yty.localagent.R
 import com.yty.localagent.core.llm.BackendKind
-import com.yty.localagent.core.llm.GenerationStats
 import com.yty.localagent.core.llm.LlmLimits
 import com.yty.localagent.core.llm.LlmState
 import com.yty.localagent.core.llm.ModelFile
@@ -61,7 +57,8 @@ import com.yty.localagent.core.settings.ThemeMode
 import com.yty.localagent.ui.components.ModelStatusStrip
 
 /**
- * 设置页：外观主题 + 模型文件管理 + 加载设置（后端 / 上下文长度 / 加载释放）+ 生成与工具调用测试。
+ * 设置页：外观主题 + 模型文件管理 + 加载设置（后端 / 上下文长度 / 加载释放）。
+ * 生成测试、工具调用测试和 SHA 校验等开发者入口已移除。
  * 模型只在这里或各功能页的「加载模型」按钮手动加载，不自动加载。
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -110,7 +107,6 @@ fun ProbeScreen(
             ModelCard(
                 state = state,
                 onImport = { importLauncher.launch(arrayOf("*/*")) },
-                onVerify = viewModel::verifySelected,
                 onSelect = viewModel::selectModel,
             )
 
@@ -126,15 +122,6 @@ fun ProbeScreen(
                 mode = state.themeMode,
                 onMode = viewModel::setThemeMode,
             )
-
-            GenerationCard(
-                state = state,
-                onPromptChange = viewModel::setPrompt,
-                onGenerate = viewModel::generate,
-                onCancel = viewModel::cancel,
-            )
-
-            ToolTestCard(state = state, onTest = viewModel::testToolCalling)
         }
     }
 }
@@ -142,7 +129,7 @@ fun ProbeScreen(
 @Composable
 private fun MessageCard(message: ProbeMessage, onDismiss: () -> Unit) {
     Card(
-        colors = androidx.compose.material3.CardDefaults.cardColors(
+        colors = CardDefaults.cardColors(
             containerColor = if (message.isError) {
                 MaterialTheme.colorScheme.errorContainer
             } else {
@@ -151,7 +138,9 @@ private fun MessageCard(message: ProbeMessage, onDismiss: () -> Unit) {
         ),
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(start = 16.dp, top = 8.dp, bottom = 8.dp, end = 8.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 16.dp, top = 8.dp, bottom = 8.dp, end = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             SelectionContainer(modifier = Modifier.weight(1f)) {
@@ -171,12 +160,11 @@ private fun MessageCard(message: ProbeMessage, onDismiss: () -> Unit) {
 private fun ModelCard(
     state: ProbeUiState,
     onImport: () -> Unit,
-    onVerify: () -> Unit,
     onSelect: (ModelFile) -> Unit,
 ) {
     val context = LocalContext.current
     val locked = state.llm is LlmState.Ready || state.llm is LlmState.Loading ||
-        state.generating || state.toolTesting
+        state.importing
     SectionCard(title = stringResource(R.string.probe_model_section)) {
         if (state.selected == null) {
             Text(
@@ -206,18 +194,11 @@ private fun ModelCard(
             state.inspection?.let { inspection ->
                 InspectionRows(inspection)
             }
-            if (state.verifying) {
-                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                Text(
-                    text = stringResource(R.string.probe_verifying),
-                    style = MaterialTheme.typography.bodySmall,
-                )
-            }
             if (state.models.size > 1) {
                 ModelPicker(
                     models = state.models,
                     selected = state.selected,
-                    enabled = !locked && !state.importing,
+                    enabled = !locked,
                     onSelect = onSelect,
                 )
             }
@@ -241,17 +222,9 @@ private fun ModelCard(
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(
                 onClick = onImport,
-                enabled = !state.importing && !state.generating && !locked,
+                enabled = !state.importing && !locked,
             ) {
                 Text(stringResource(R.string.probe_import))
-            }
-            if (state.selected != null) {
-                OutlinedButton(
-                    onClick = onVerify,
-                    enabled = !state.verifying && !state.importing && !state.generating,
-                ) {
-                    Text(stringResource(R.string.probe_verify))
-                }
             }
         }
     }
@@ -266,7 +239,7 @@ private fun LoadSettingsCard(
     onRelease: () -> Unit,
 ) {
     val locked = state.llm is LlmState.Ready || state.llm is LlmState.Loading ||
-        state.generating || state.toolTesting
+        state.importing
     val modelMaxContext = state.inspection?.maxContextTokens ?: 0
     SectionCard(title = stringResource(R.string.settings_load_title)) {
         Text(
@@ -311,18 +284,6 @@ private fun LoadSettingsCard(
                 )
             }
         }
-        if (modelMaxContext > 0) {
-            Text(
-                text = stringResource(R.string.settings_context_limited, modelMaxContext),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        Text(
-            text = stringResource(R.string.settings_context_hint),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
 
         if (locked) {
             Text(
@@ -344,7 +305,7 @@ private fun LoadSettingsCard(
             }
             OutlinedButton(
                 onClick = onRelease,
-                enabled = state.llm is LlmState.Ready && !state.generating && !state.toolTesting,
+                enabled = state.llm is LlmState.Ready && !state.importing,
             ) {
                 Text(stringResource(R.string.probe_release))
             }
@@ -441,135 +402,7 @@ private fun InspectionRows(inspection: ModelInspection) {
             ),
             style = MaterialTheme.typography.bodySmall,
         )
-        Text(
-            text = stringResource(R.string.probe_sha256),
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        SelectionContainer {
-            Text(
-                text = inspection.sha256 ?: stringResource(R.string.probe_sha256_missing),
-                style = MaterialTheme.typography.bodySmall,
-                fontFamily = FontFamily.Monospace,
-            )
-        }
     }
-}
-
-@Composable
-private fun GenerationCard(
-    state: ProbeUiState,
-    onPromptChange: (String) -> Unit,
-    onGenerate: () -> Unit,
-    onCancel: () -> Unit,
-) {
-    SectionCard(title = stringResource(R.string.settings_probe_section)) {
-        OutlinedTextField(
-            value = state.prompt,
-            onValueChange = onPromptChange,
-            modifier = Modifier.fillMaxWidth(),
-            enabled = !state.generating,
-            minLines = 2,
-            maxLines = 5,
-            label = { Text(stringResource(R.string.probe_prompt)) },
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = onGenerate, enabled = state.canGenerate) {
-                Text(stringResource(R.string.probe_generate))
-            }
-            OutlinedButton(onClick = onCancel, enabled = state.generating) {
-                Text(stringResource(R.string.probe_cancel))
-            }
-        }
-        val scrollState = rememberScrollState()
-        LaunchedEffect(state.output.length) {
-            if (state.output.isNotEmpty()) scrollState.animateScrollTo(scrollState.maxValue)
-        }
-        Text(
-            text = stringResource(R.string.probe_output),
-            style = MaterialTheme.typography.titleSmall,
-        )
-        SelectionContainer {
-            Text(
-                text = state.output.ifEmpty { stringResource(R.string.probe_output_empty) },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 100.dp, max = 320.dp)
-                    .verticalScroll(scrollState),
-                style = MaterialTheme.typography.bodyMedium,
-                color = if (state.output.isEmpty()) {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                } else {
-                    MaterialTheme.colorScheme.onSurface
-                },
-            )
-        }
-        state.stats?.let { stats -> StatsContent(stats) }
-    }
-}
-
-@Composable
-private fun StatsContent(stats: GenerationStats) {
-    HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
-    Text(
-        text = stringResource(R.string.probe_stats),
-        style = MaterialTheme.typography.titleSmall,
-    )
-    StatRow(stringResource(R.string.probe_stats_init, stats.engineInitSeconds))
-    StatRow(stringResource(R.string.probe_stats_ttft, stats.timeToFirstTokenSeconds))
-    StatRow(
-        stringResource(
-            R.string.probe_stats_prefill,
-            stats.prefillTokensPerSecond,
-            stats.prefillTokenCount,
-        ),
-    )
-    StatRow(
-        stringResource(
-            R.string.probe_stats_decode,
-            stats.decodeTokensPerSecond,
-            stats.decodeTokenCount,
-        ),
-    )
-    StatRow(stringResource(R.string.probe_stats_tokens, stats.conversationTokenCount))
-}
-
-@Composable
-private fun ToolTestCard(state: ProbeUiState, onTest: () -> Unit) {
-    SectionCard(title = stringResource(R.string.probe_tool_test_title)) {
-        Text(
-            text = stringResource(R.string.probe_tool_test_body),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = onTest, enabled = state.canToolTest) {
-                Text(
-                    if (state.toolTesting) {
-                        stringResource(R.string.probe_tool_testing)
-                    } else {
-                        stringResource(R.string.probe_tool_test)
-                    },
-                )
-            }
-        }
-        if (state.toolTesting) {
-            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-        }
-        if (state.toolTestResult.isNotEmpty()) {
-            SelectionContainer {
-                Text(
-                    text = state.toolTestResult,
-                    style = MaterialTheme.typography.bodySmall,
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun StatRow(text: String) {
-    Text(text = text, style = MaterialTheme.typography.bodySmall)
 }
 
 @Composable

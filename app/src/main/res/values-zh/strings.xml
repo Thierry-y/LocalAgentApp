@@ -8,10 +8,6 @@
     <string name="probe_import">导入 .litertlm</string>
     <string name="probe_importing">正在导入模型…</string>
     <string name="probe_size">大小：%1$s</string>
-    <string name="probe_sha256">SHA-256</string>
-    <string name="probe_sha256_missing">尚未计算 — 点「校验 SHA-256」</string>
-    <string name="probe_verify">校验 SHA-256</string>
-    <string name="probe_verifying">正在计算 SHA-256…</string>
     <string name="probe_context">上下文：%1$d tokens</string>
     <string name="probe_tool_calling">工具调用：%1$s</string>
     <string name="probe_yes">支持</string>
@@ -21,35 +17,15 @@
     <string name="probe_backend">后端</string>
     <string name="probe_load">加载模型</string>
     <string name="probe_release">释放</string>
-    <string name="probe_status_idle">模型未加载</string>
-    <string name="probe_status_loading">正在 %2$s 上加载 %1$s…</string>
-    <string name="probe_status_ready">%1$s · %2$s</string>
     <string name="probe_status_failed">失败：%1$s</string>
     <string name="probe_fallback">已降级：%1$s</string>
-
-    <string name="probe_prompt">提示词</string>
-    <string name="probe_generate">生成</string>
-    <string name="probe_cancel">取消</string>
-    <string name="probe_output">输出</string>
-    <string name="probe_output_empty">流式输出会显示在这里。</string>
-    <string name="probe_stats">性能</string>
-    <string name="probe_stats_init">引擎加载：%1$.2f s</string>
-    <string name="probe_stats_ttft">首 token：%1$.2f s</string>
-    <string name="probe_stats_prefill">Prefill：%1$.1f tok/s（%2$d tokens）</string>
-    <string name="probe_stats_decode">Decode：%1$.1f tok/s（%2$d tokens）</string>
-    <string name="probe_stats_tokens">已用上下文 tokens：%1$d</string>
-
-    <string name="probe_default_prompt">用中文简单介绍你自己，并说明你正在这台手机上本地运行。</string>
     <string name="probe_need_model">请先选择或导入模型。</string>
-    <string name="probe_load_first">请先加载模型再生成。</string>
     <string name="probe_release_first">切换后端前请先释放模型。</string>
-    <string name="probe_cancelled">已取消生成。</string>
     <string name="probe_import_done">模型导入完成。</string>
     <string name="probe_import_invalid_name">选中的文件必须以 .litertlm 结尾。</string>
     <string name="probe_import_no_space">剩余存储空间不足以复制这个模型。</string>
     <string name="probe_import_copy_failed">导入模型文件失败。</string>
     <string name="probe_import_invalid_model">该文件不是有效的 LiteRT-LM 模型。</string>
-    <string name="probe_generation_failed">生成失败。</string>
     <string name="probe_dismiss">关闭</string>
 
     <string name="action_back">返回</string>
@@ -282,11 +258,6 @@
     <string name="gmail_draft_regenerated">草稿已重新生成。</string>
     <string name="gmail_reply_generated">回复草稿已生成。</string>
     <string name="gmail_signed_out">已退出登录，本地 Gmail 缓存已清空。</string>
-    <string name="probe_tool_test_title">工具调用测试</string>
-    <string name="probe_tool_test_body">用当前加载的模型跑一次手动的 get_current_time 工具调用循环，验证原生函数调用链路。</string>
-    <string name="probe_tool_test">测试工具调用</string>
-    <string name="probe_tool_testing">正在测试工具调用…</string>
-    <string name="probe_tool_test_failed">工具调用测试失败：%1$s</string>
     <string name="gmail_reply_mode_normal">普通</string>
     <string name="gmail_reply_mode_agent">Agent</string>
     <string name="gmail_agent_mode_hint">Agent 可以查 Gmail 历史邮件，并在信息不足时问你。</string>
@@ -502,12 +473,9 @@
     <string name="settings_theme_dark">深色</string>
     <string name="settings_load_title">加载</string>
     <string name="settings_context_title">上下文长度</string>
-    <string name="settings_context_limited">当前模型最多支持 %1$d tokens。</string>
-    <string name="settings_context_hint">越长越能记住历史，但也更占内存。4096 是当前真机验证值。</string>
     <string name="settings_context_option">%1$d tokens</string>
     <string name="settings_backend_hint">GPU 加载更快；GPU 不可用时会自动降级到 CPU。</string>
     <string name="settings_locked_hint">模型已加载，请先释放再修改后端和上下文长度。</string>
-    <string name="settings_probe_section">生成测试</string>
     <string name="nav_inbox">短信</string>
     <string name="nav_chat">对话</string>
     <string name="nav_gmail">邮件</string>
@@ -534,9 +502,6 @@
     <string name="entry_model_body">已选择 %1$s。加载后即可在短信、邮件、QQ 和 AI 对话中使用；加载可能需要十几秒。</string>
     <string name="entry_model_load">加载</string>
     <string name="entry_model_later">稍后</string>
-    <string name="entry_no_model_title">还没有选择模型</string>
-    <string name="entry_no_model_body">先在「设置」里导入并选择 .litertlm 模型，之后就可以在短信、邮件、QQ 和 AI 对话中使用本地推理。</string>
-    <string name="entry_model_settings">去设置</string>
     <string name="entry_model_loading">正在加载 %1$s…</string>
     <string name="entry_model_background">后台加载</string>
     <string name="entry_model_close">关闭</string>
@@ -545,4 +510,20 @@
     <string name="entry_model_start">开始使用</string>
     <string name="qq_model_load">加载模型</string>
     <string name="qq_need_model_loaded">QQ 机器人需要先加载模型，请先在模型卡片点击「加载模型」。</string>
+
+    <!-- 首次模型安装引导 -->
+    <string name="onboarding_title">安装本地模型</string>
+    <string name="onboarding_intro">LocalAgent 需要在本机放一个模型才能回答问题。推荐下载 %1$s（%2$s），模型文件只保存在这台手机上。</string>
+    <string name="onboarding_step1">1. 打开 Hugging Face 下载页，登录并接受 Gemma 许可后，下载模型文件。</string>
+    <string name="onboarding_step2">2. 下载完成后回到这里，点「安装已下载的模型」，在系统文件选择器里选中刚下载的 .litertlm 文件（通常在「下载」目录）。应用会自动复制、检查并选中它。</string>
+    <string name="onboarding_open_page">打开下载页</string>
+    <string name="onboarding_pick_file">安装已下载的模型</string>
+    <string name="onboarding_later">稍后</string>
+    <string name="onboarding_installing">正在安装模型…</string>
+    <string name="onboarding_install_percent">%1$d%%</string>
+    <string name="onboarding_install_hint">复制期间请保持 App 在前台；安装完成后会询问是否加载模型。</string>
+    <string name="onboarding_url_label">huggingface.co/litert-community/gemma-4-E4B-it-litert-lm</string>
+    <string name="onboarding_model_name">gemma-4-E4B-it.litertlm</string>
+    <string name="onboarding_model_size">约 3.5 GB</string>
+    <string name="onboarding_open_browser_failed">没有可用的浏览器打开下载页，请手动访问下载页。</string>
 </resources>
